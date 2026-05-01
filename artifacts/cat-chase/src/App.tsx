@@ -35,16 +35,36 @@ function App() {
     <TooltipProvider>
       <WouterRouter hook={useHashLocation}>
         <Switch>
-          <Route path="/" component={() => <Splash save={save} onSave={setSave} />} />
-          <Route path="/play/:id" component={() => <PlayRoute save={save} onSave={setSave} />} />
-          <Route path="/play" component={() => <PlayRoute save={save} onSave={setSave} />} />
-          <Route path="/levels" component={() => <Levels save={save} />} />
-          <Route path="/how-to-play" component={() => <HowToPlay />} />
-          <Route path="/credits" component={() => <Credits />} />
-          <Route path="/privacy" component={() => <PrivacyPolicy />} />
-          <Route path="/about" component={() => <AboutUs />} />
-          <Route path="/contact" component={() => <ContactUs />} />
-          <Route component={NotFound} />
+          <Route path="/">
+            <Splash save={save} onSave={setSave} />
+          </Route>
+          <Route path="/play/:id">
+            <PlayRoute save={save} onSave={setSave} />
+          </Route>
+          <Route path="/play">
+            <PlayRoute save={save} onSave={setSave} />
+          </Route>
+          <Route path="/levels">
+            <Levels save={save} />
+          </Route>
+          <Route path="/how-to-play">
+            <HowToPlay />
+          </Route>
+          <Route path="/credits">
+            <Credits />
+          </Route>
+          <Route path="/privacy">
+            <PrivacyPolicy />
+          </Route>
+          <Route path="/about">
+            <AboutUs />
+          </Route>
+          <Route path="/contact">
+            <ContactUs />
+          </Route>
+          <Route>
+            <NotFound />
+          </Route>
         </Switch>
         <Toaster />
       </WouterRouter>

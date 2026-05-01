@@ -73,7 +73,7 @@ export const Play = ({ levelId, save, onSave }: Props) => {
       clearTimeout(catchFlashTimer.current);
       setCatchFlash(true);
       catchFlashTimer.current = setTimeout(() => setCatchFlash(false), 350);
-      const updated = recordLevelComplete(save, level.id, stars, timeRemaining);
+      const updated = recordLevelComplete(save, level.id, stars, timeRemaining, score);
       onSave(updated);
       setOutcome({ kind: "win", stars, timeRemaining, score });
     },
@@ -129,17 +129,20 @@ export const Play = ({ levelId, save, onSave }: Props) => {
     >
       {/* Game area — fills all space except the mobile controls bar */}
       <div className="relative flex-1 min-h-0 overflow-hidden">
-        <GameCanvas
-          key={key}
-          level={level}
-          difficultyMul={difficultyMul(save.settings.difficulty)}
-          paused={paused || outcome !== null}
-          joystick={joy}
-          onCatch={handleCatch}
-          onTimeUp={handleTimeUp}
-          onTrap={handleTrap}
-          onState={setHud}
-        />
+        {/* Canvas wrapper: absolute so it always fills its parent fully */}
+        <div className="absolute inset-0">
+          <GameCanvas
+            key={key}
+            level={level}
+            difficultyMul={difficultyMul(save.settings.difficulty)}
+            paused={paused || outcome !== null}
+            joystick={joy}
+            onCatch={handleCatch}
+            onTimeUp={handleTimeUp}
+            onTrap={handleTrap}
+            onState={setHud}
+          />
+        </div>
 
         <HUD
           level={level.id}

@@ -58,6 +58,7 @@ export type LevelProgress = {
   unlocked: boolean;
   bestStars: number;
   bestTimeRemaining: number;
+  bestScore: number;
 };
 
 export type SaveData = {

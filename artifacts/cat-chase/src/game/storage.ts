@@ -10,6 +10,7 @@ const defaultSave = (): SaveData => {
       unlocked: lvl.id === 1,
       bestStars: 0,
       bestTimeRemaining: 0,
+      bestScore: 0,
     };
   }
   return {
@@ -58,12 +59,14 @@ export const recordLevelComplete = (
   levelId: number,
   stars: number,
   timeRemaining: number,
+  score = 0,
 ): SaveData => {
-  const cur = data.levels[levelId] ?? { unlocked: true, bestStars: 0, bestTimeRemaining: 0 };
+  const cur = data.levels[levelId] ?? { unlocked: true, bestStars: 0, bestTimeRemaining: 0, bestScore: 0 };
   const next: LevelProgress = {
     unlocked: true,
     bestStars: Math.max(cur.bestStars, stars),
     bestTimeRemaining: Math.max(cur.bestTimeRemaining, timeRemaining),
+    bestScore: Math.max(cur.bestScore ?? 0, score),
   };
   const updatedLevels = { ...data.levels, [levelId]: next };
   const nextLevel = data.levels[levelId + 1];
