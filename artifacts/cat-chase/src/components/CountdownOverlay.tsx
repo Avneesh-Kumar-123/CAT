@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { sfx } from "@/game/audio";
 
@@ -12,17 +12,21 @@ type Step = (typeof STEPS)[number];
 export const CountdownOverlay = ({ onDone }: Props) => {
   const [idx, setIdx] = useState(0);
 
+  // Stable ref so onDone never causes the effect to re-run
+  const onDoneRef = useRef(onDone);
+  useLayoutEffect(() => { onDoneRef.current = onDone; }, [onDone]);
+
   useEffect(() => {
     const step = STEPS[idx];
     if (step === undefined) {
-      onDone();
+      onDoneRef.current();
       return;
     }
     if (step !== "GO!") sfx.click();
     const delay = step === "GO!" ? 400 : 600;
     const t = setTimeout(() => setIdx((i) => i + 1), delay);
     return () => clearTimeout(t);
-  }, [idx, onDone]);
+  }, [idx]); // only idx — never re-triggered by onDone changing
 
   const step: Step | undefined = STEPS[idx];
   if (step === undefined) return null;
