@@ -17,7 +17,7 @@ const defaultSave = (): SaveData => {
     highestUnlocked: 1,
     totalCaught: 0,
     levels,
-    settings: { sound: true, difficulty: "normal" },
+    settings: { sound: true, difficulty: "normal", catSkin: "orange" },
   };
 };
 
@@ -31,7 +31,7 @@ export const loadSave = (): SaveData => {
       highestUnlocked: parsed.highestUnlocked ?? base.highestUnlocked,
       totalCaught: parsed.totalCaught ?? base.totalCaught,
       levels: { ...base.levels, ...(parsed.levels ?? {}) },
-      settings: { ...base.settings, ...(parsed.settings ?? {}) },
+      settings: { catSkin: "orange", ...base.settings, ...(parsed.settings ?? {}) },
     };
   } catch {
     return defaultSave();

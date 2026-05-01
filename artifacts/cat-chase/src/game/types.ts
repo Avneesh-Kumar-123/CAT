@@ -52,6 +52,7 @@ export type Difficulty = "easy" | "normal" | "hard";
 export type GameSettings = {
   sound: boolean;
   difficulty: Difficulty;
+  catSkin: string;
 };
 
 export type LevelProgress = {

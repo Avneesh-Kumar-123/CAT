@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { LevelDef, Obstacle, PowerUp, PowerUpKind, Vec2 } from "@/game/types";
 import { ARENA } from "@/game/levels";
+import { getSkin, type CatSkin } from "@/game/skins";
 import {
   circleHits,
   findOpenPosition,
@@ -29,6 +30,7 @@ type GameCanvasProps = {
   difficultyMul: number;
   paused: boolean;
   joystick: { x: number; y: number };
+  catSkin?: string;
   onCatch: (timeRemaining: number, score: number) => void;
   onTimeUp: (score: number) => void;
   onTrap: () => void;
@@ -54,6 +56,7 @@ export const GameCanvas = ({
   difficultyMul,
   paused,
   joystick,
+  catSkin = "orange",
   onCatch,
   onTimeUp,
   onTrap,
@@ -68,6 +71,7 @@ export const GameCanvas = ({
   const pausedRef = useRef(paused);
   const joystickRef = useRef(joystick);
   const difficultyMulRef = useRef(difficultyMul);
+  const catSkinRef = useRef(catSkin);
   const onCatchRef = useRef(onCatch);
   const onTimeUpRef = useRef(onTimeUp);
   const onTrapRef = useRef(onTrap);
@@ -75,6 +79,7 @@ export const GameCanvas = ({
   useLayoutEffect(() => { pausedRef.current = paused; }, [paused]);
   useLayoutEffect(() => { joystickRef.current = joystick; }, [joystick]);
   useLayoutEffect(() => { difficultyMulRef.current = difficultyMul; }, [difficultyMul]);
+  useLayoutEffect(() => { catSkinRef.current = catSkin; }, [catSkin]);
   useLayoutEffect(() => { onCatchRef.current = onCatch; }, [onCatch]);
   useLayoutEffect(() => { onTimeUpRef.current = onTimeUp; }, [onTimeUp]);
   useLayoutEffect(() => { onTrapRef.current = onTrap; }, [onTrap]);
@@ -543,7 +548,7 @@ export const GameCanvas = ({
       for (const d of s.decoys) drawMouse(ctx, d.pos.x, d.pos.y, d.facing, now, "decoy", level.theme.accent);
 
       // cat
-      drawCat(ctx, s.cat.x, s.cat.y, s.catFacing, s.catBounce);
+      drawCat(ctx, s.cat.x, s.cat.y, s.catFacing, s.catBounce, getSkin(catSkinRef.current));
 
       // particles
       for (const p of s.particles) {
@@ -644,7 +649,7 @@ const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 };
 
-const drawCat = (ctx: CanvasRenderingContext2D, x: number, y: number, facing: number, bounce: number) => {
+const drawCat = (ctx: CanvasRenderingContext2D, x: number, y: number, facing: number, bounce: number, skin: CatSkin) => {
   ctx.save();
   ctx.translate(x, y);
   const flip = Math.cos(facing) < 0 ? -1 : 1;
@@ -659,9 +664,9 @@ const drawCat = (ctx: CanvasRenderingContext2D, x: number, y: number, facing: nu
   ctx.fill();
   ctx.globalAlpha = 1;
   // tail
-  ctx.strokeStyle = "#7c2d12";
+  ctx.strokeStyle = skin.stroke;
   ctx.lineWidth = 2;
-  ctx.fillStyle = "#f97316";
+  ctx.fillStyle = skin.body;
   ctx.beginPath();
   ctx.moveTo(-18, 8);
   ctx.quadraticCurveTo(-30, 0, -22, -10);
@@ -673,18 +678,18 @@ const drawCat = (ctx: CanvasRenderingContext2D, x: number, y: number, facing: nu
   // body
   ctx.beginPath();
   ctx.ellipse(0, 8, 18, 14, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "#f97316";
+  ctx.fillStyle = skin.body;
   ctx.fill();
   ctx.stroke();
   // belly
   ctx.beginPath();
   ctx.ellipse(0, 12, 11, 8, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "#fff7ed";
+  ctx.fillStyle = skin.belly;
   ctx.fill();
   // head
   ctx.beginPath();
   ctx.arc(8, -6, 14, 0, Math.PI * 2);
-  ctx.fillStyle = "#f97316";
+  ctx.fillStyle = skin.body;
   ctx.fill();
   ctx.stroke();
   // ears
@@ -722,7 +727,7 @@ const drawCat = (ctx: CanvasRenderingContext2D, x: number, y: number, facing: nu
   ctx.closePath();
   ctx.fill();
   // whiskers
-  ctx.strokeStyle = "#7c2d12";
+  ctx.strokeStyle = skin.whiskers;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(2, -2); ctx.lineTo(-6, -3);
