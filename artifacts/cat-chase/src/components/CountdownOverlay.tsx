@@ -19,7 +19,7 @@ export const CountdownOverlay = ({ onDone }: Props) => {
       return;
     }
     if (step !== "GO!") sfx.click();
-    const delay = step === "GO!" ? 650 : 850;
+    const delay = step === "GO!" ? 400 : 600;
     const t = setTimeout(() => setIdx((i) => i + 1), delay);
     return () => clearTimeout(t);
   }, [idx, onDone]);
