@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { motion } from "framer-motion";
-import { Play as PlayIcon, RotateCcw, ChevronRight, Home, X, Settings as SettingsIcon } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+import { Play as PlayIcon, RotateCcw, ChevronRight, Home, X, Settings as SettingsIcon, Trophy } from "lucide-react";
 import { GameCanvas } from "@/components/GameCanvas";
 import { HUD } from "@/components/HUD";
 import { VirtualJoystick } from "@/components/VirtualJoystick";
@@ -40,6 +40,8 @@ export const Play = ({ levelId, save, onSave }: Props) => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [joy, setJoy] = useState({ x: 0, y: 0 });
+  const [catchFlash, setCatchFlash] = useState(false);
+  const catchFlashTimer = useRef<ReturnType<typeof setTimeout>>();
   const [hud, setHud] = useState<{
     score: number;
     timeLeft: number;
@@ -67,6 +69,10 @@ export const Play = ({ levelId, save, onSave }: Props) => {
     (timeRemaining: number, score: number) => {
       const stars = computeStars(timeRemaining, level.time);
       sfx.win();
+      // brief yellow flash on catch
+      clearTimeout(catchFlashTimer.current);
+      setCatchFlash(true);
+      catchFlashTimer.current = setTimeout(() => setCatchFlash(false), 350);
       const updated = recordLevelComplete(save, level.id, stars, timeRemaining);
       onSave(updated);
       setOutcome({ kind: "win", stars, timeRemaining, score });
@@ -86,7 +92,7 @@ export const Play = ({ levelId, save, onSave }: Props) => {
     sfx.click();
     setOutcome(null);
     setPaused(false);
-    // remount canvas via key change
+    setCatchFlash(false);
     setKey((k) => k + 1);
   };
 
@@ -102,6 +108,7 @@ export const Play = ({ levelId, save, onSave }: Props) => {
     if (nextLevel) {
       setOutcome(null);
       setPaused(false);
+      setCatchFlash(false);
       setLoc(`/play/${nextLevel.id}`);
     } else {
       setLoc("/levels");
@@ -117,44 +124,77 @@ export const Play = ({ levelId, save, onSave }: Props) => {
 
   return (
     <div
-      className="relative h-screen w-full overflow-hidden"
-      style={{ background: level.theme.bgGradient[1] }}
+      className="flex flex-col w-full overflow-hidden"
+      style={{ height: "100dvh", background: level.theme.bgGradient[1] }}
     >
-      <GameCanvas
-        key={key}
-        level={level}
-        difficultyMul={difficultyMul(save.settings.difficulty)}
-        paused={paused || outcome !== null}
-        joystick={joy}
-        onCatch={handleCatch}
-        onTimeUp={handleTimeUp}
-        onTrap={handleTrap}
-        onState={setHud}
-      />
+      {/* Game area — fills all space except the mobile controls bar */}
+      <div className="relative flex-1 min-h-0 overflow-hidden">
+        <GameCanvas
+          key={key}
+          level={level}
+          difficultyMul={difficultyMul(save.settings.difficulty)}
+          paused={paused || outcome !== null}
+          joystick={joy}
+          onCatch={handleCatch}
+          onTimeUp={handleTimeUp}
+          onTrap={handleTrap}
+          onState={setHud}
+        />
 
-      <HUD
-        level={level.id}
-        levelName={level.name}
-        score={hud.score}
-        timeLeft={hud.timeLeft}
-        totalTime={level.time}
-        activePower={hud.activePower}
-        now={hud.now}
-        miceLeft={hud.miceLeft}
-        miceTotal={hud.miceTotal}
-        combo={hud.combo}
-        sound={save.settings.sound}
-        onPause={() => {
-          sfx.click();
-          setPaused(true);
+        <HUD
+          level={level.id}
+          levelName={level.name}
+          score={hud.score}
+          timeLeft={hud.timeLeft}
+          totalTime={level.time}
+          activePower={hud.activePower}
+          now={hud.now}
+          miceLeft={hud.miceLeft}
+          miceTotal={hud.miceTotal}
+          combo={hud.combo}
+          sound={save.settings.sound}
+          onPause={() => {
+            sfx.click();
+            setPaused(true);
+          }}
+          onToggleSound={toggleSound}
+        />
+
+        {/* Catch flash overlay */}
+        <AnimatePresence>
+          {catchFlash && (
+            <motion.div
+              key="flash"
+              initial={{ opacity: 0.7 }}
+              animate={{ opacity: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.35 }}
+              className="absolute inset-0 pointer-events-none z-10"
+              style={{ background: "radial-gradient(circle, rgba(253,224,71,0.55) 0%, rgba(251,191,36,0.15) 70%, transparent 100%)" }}
+            />
+          )}
+        </AnimatePresence>
+
+        {/* Hint banner — only shows briefly */}
+        <HintBanner hint={level.hint} levelId={level.id} />
+      </div>
+
+      {/* Mobile controls bar */}
+      <div
+        className="md:hidden flex-none flex items-center px-5 bg-black/25 backdrop-blur-sm"
+        style={{
+          height: 140,
+          paddingBottom: "max(8px, env(safe-area-inset-bottom))",
         }}
-        onToggleSound={toggleSound}
-      />
-
-      <VirtualJoystick onChange={(x, y) => setJoy({ x, y })} />
-
-      {/* Hint banner — only shows briefly */}
-      <HintBanner hint={level.hint} levelId={level.id} />
+      >
+        <VirtualJoystick onChange={(x, y) => setJoy({ x, y })} />
+        <div className="ml-auto flex flex-col gap-3 text-white/60 text-xs font-bold text-center select-none pointer-events-none">
+          <div className="flex flex-col items-center gap-0.5">
+            <span className="text-lg leading-none">🎮</span>
+            <span>Drag to move</span>
+          </div>
+        </div>
+      </div>
 
       {/* Pause modal */}
       <Modal open={paused && !outcome && !settingsOpen}>
@@ -221,14 +261,14 @@ export const Play = ({ levelId, save, onSave }: Props) => {
         onSave={onSave}
       />
 
-      {/* Win modal */}
+      {/* Level Complete modal */}
       <Modal open={outcome?.kind === "win"}>
         {outcome?.kind === "win" && (
-          <WinPanel outcome={outcome} levelId={level.id} onRestart={restart} onNext={next} />
+          <WinPanel outcome={outcome} levelId={level.id} onRestart={restart} onNext={next} canPlayNext={canPlayNext} />
         )}
       </Modal>
 
-      {/* Lose modal */}
+      {/* Game Over modal */}
       <Modal open={outcome?.kind === "lose"}>
         {outcome?.kind === "lose" && (
           <LosePanel reason={outcome.reason} score={outcome.score} onRestart={restart} />
@@ -243,16 +283,18 @@ const WinPanel = ({
   levelId,
   onRestart,
   onNext,
+  canPlayNext,
 }: {
   outcome: { stars: number; timeRemaining: number; score: number };
   levelId: number;
   onRestart: () => void;
   onNext: () => void;
+  canPlayNext: boolean;
 }) => {
   const isLast = levelId >= LEVELS.length;
   return (
-    <div className="relative">
-      {/* confetti */}
+    <div className="relative overflow-hidden">
+      {/* Confetti */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         {Array.from({ length: 28 }).map((_, i) => (
           <motion.div
@@ -264,26 +306,39 @@ const WinPanel = ({
             style={{
               background: ["#fde047", "#fb7185", "#a78bfa", "#34d399", "#60a5fa"][i % 5],
               left: `${Math.random() * 100}%`,
+              borderRadius: "2px",
             }}
           />
         ))}
       </div>
-      <div className="bg-gradient-to-br from-primary to-secondary p-6 text-center text-primary-foreground">
+
+      {/* Header */}
+      <div className="bg-gradient-to-br from-primary to-secondary px-6 pt-6 pb-5 text-center text-primary-foreground">
+        <motion.div
+          initial={{ scale: 0, rotate: -10 }}
+          animate={{ scale: 1, rotate: 0 }}
+          transition={{ type: "spring", stiffness: 300, damping: 18 }}
+          className="text-4xl mb-2"
+        >
+          🎉
+        </motion.div>
         <motion.h2
           initial={{ scale: 0 }}
           animate={{ scale: 1 }}
-          transition={{ type: "spring", stiffness: 300 }}
-          className="font-display text-4xl font-bold drop-shadow-md"
+          transition={{ type: "spring", stiffness: 300, delay: 0.1 }}
+          className="font-display text-3xl sm:text-4xl font-bold drop-shadow-md"
         >
-          GOT YOU!
+          LEVEL COMPLETE!
         </motion.h2>
         <p className="font-bold mt-1 opacity-90">
-          {isLast ? "You beat the Mouse King!" : `Level ${levelId} complete!`}
+          {isLast ? "You beat the Mouse King!" : `Level ${levelId} cleared!`}
         </p>
       </div>
-      <div className="p-6 text-center space-y-4">
+
+      {/* Stats */}
+      <div className="p-5 text-center space-y-4">
         <div className="flex justify-center">
-          <StarRating stars={outcome.stars} size={48} animate />
+          <StarRating stars={outcome.stars} size={44} animate />
         </div>
         <div className="grid grid-cols-2 gap-3 text-center">
           <div className="bg-muted rounded-2xl p-3">
@@ -295,23 +350,34 @@ const WinPanel = ({
             <div className="font-display font-bold text-2xl">{outcome.score.toLocaleString()}</div>
           </div>
         </div>
-        <div className="grid gap-2 pt-2">
-          <Button
-            size="lg"
-            className="font-display font-bold"
-            onClick={onNext}
-            data-testid="button-next"
+        <div className="grid gap-2 pt-1">
+          <motion.div
+            whileTap={{ scale: 0.96 }}
+            whileHover={{ scale: 1.02 }}
           >
-            {isLast ? "Back to Levels" : "Next Level"} <ChevronRight className="ml-2 h-5 w-5" />
-          </Button>
-          <Button
-            variant="secondary"
-            className="font-display font-bold"
-            onClick={onRestart}
-            data-testid="button-replay"
-          >
-            <RotateCcw className="mr-2 h-4 w-4" /> Replay
-          </Button>
+            <Button
+              size="lg"
+              className="w-full font-display font-bold text-lg h-13"
+              onClick={onNext}
+              data-testid="button-next"
+            >
+              {isLast ? (
+                <><Trophy className="mr-2 h-5 w-5" /> Back to Levels</>
+              ) : (
+                <>Next Level <ChevronRight className="ml-2 h-5 w-5" /></>
+              )}
+            </Button>
+          </motion.div>
+          <motion.div whileTap={{ scale: 0.96 }}>
+            <Button
+              variant="secondary"
+              className="w-full font-display font-bold"
+              onClick={onRestart}
+              data-testid="button-replay"
+            >
+              <RotateCcw className="mr-2 h-4 w-4" /> Replay Level
+            </Button>
+          </motion.div>
           <ShareButton score={outcome.score} />
           <Link href="/">
             <Button variant="ghost" className="w-full font-display font-bold">
@@ -334,36 +400,46 @@ const LosePanel = ({
   onRestart: () => void;
 }) => (
   <div>
-    <div className="bg-gradient-to-br from-destructive to-secondary p-6 text-center text-destructive-foreground">
+    {/* Header */}
+    <div className="bg-gradient-to-br from-destructive to-rose-700 px-6 pt-6 pb-5 text-center text-destructive-foreground">
+      <motion.div
+        initial={{ scale: 0.4, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ type: "spring", stiffness: 260, damping: 16 }}
+        className="text-4xl mb-2"
+      >
+        {reason === "trap" ? "🪤" : "⏰"}
+      </motion.div>
       <motion.div
         initial={{ rotate: 0 }}
-        animate={{ rotate: [0, -10, 10, -8, 0] }}
-        transition={{ duration: 0.6 }}
+        animate={{ rotate: [0, -8, 8, -6, 0] }}
+        transition={{ duration: 0.5 }}
       >
-        <X className="h-14 w-14 mx-auto mb-2 stroke-[3]" />
+        <h2 className="font-display text-4xl font-bold drop-shadow-md">GAME OVER</h2>
       </motion.div>
-      <h2 className="font-display text-4xl font-bold drop-shadow-md">
-        {reason === "trap" ? "SNAP!" : "TIME'S UP!"}
-      </h2>
-      <p className="font-bold mt-1 opacity-90">
-        {reason === "trap" ? "You stepped in a trap!" : "The mouse got away..."}
+      <p className="font-bold mt-1 opacity-90 text-sm">
+        {reason === "trap" ? "You stepped in a trap! 🪤" : "Time's up — the mouse got away! 🐭"}
       </p>
     </div>
-    <div className="p-6 grid gap-2">
+
+    {/* Body */}
+    <div className="p-5 grid gap-2">
       {score > 0 && (
         <div className="bg-muted rounded-2xl p-3 text-center mb-1">
-          <div className="text-xs uppercase font-bold text-muted-foreground">Score</div>
+          <div className="text-xs uppercase font-bold text-muted-foreground">Final Score</div>
           <div className="font-display font-bold text-2xl">{score.toLocaleString()}</div>
         </div>
       )}
-      <Button
-        size="lg"
-        className="font-display font-bold"
-        onClick={onRestart}
-        data-testid="button-retry"
-      >
-        <RotateCcw className="mr-2 h-5 w-5" /> Try Again
-      </Button>
+      <motion.div whileTap={{ scale: 0.96 }} whileHover={{ scale: 1.02 }}>
+        <Button
+          size="lg"
+          className="w-full font-display font-bold text-lg"
+          onClick={onRestart}
+          data-testid="button-retry"
+        >
+          <RotateCcw className="mr-2 h-5 w-5" /> Restart Level
+        </Button>
+      </motion.div>
       <ShareButton score={score} />
       <Link href="/levels">
         <Button variant="secondary" className="w-full font-display font-bold">
@@ -372,7 +448,7 @@ const LosePanel = ({
       </Link>
       <Link href="/">
         <Button variant="ghost" className="w-full font-display font-bold">
-          <Home className="mr-2 h-4 w-4" /> Menu
+          <Home className="mr-2 h-4 w-4" /> Quit to Menu
         </Button>
       </Link>
     </div>
@@ -388,13 +464,13 @@ const HintBanner = ({ hint, levelId }: { hint: string; levelId: number }) => {
   }, [levelId]);
   return (
     <div
-      className="absolute bottom-6 inset-x-0 flex justify-center pointer-events-none z-10 px-4 md:px-0 md:bottom-10 transition-all duration-500 ease-out"
+      className="absolute bottom-3 inset-x-0 flex justify-center pointer-events-none z-10 px-4 transition-all duration-500 ease-out"
       style={{
         opacity: show ? 1 : 0,
-        transform: show ? "translateY(0)" : "translateY(60px)",
+        transform: show ? "translateY(0)" : "translateY(50px)",
       }}
     >
-      <div className="bg-card/95 backdrop-blur border-2 border-primary rounded-full px-5 py-2 shadow-lg max-w-md text-center">
+      <div className="bg-card/95 backdrop-blur border-2 border-primary rounded-full px-5 py-2 shadow-lg max-w-sm text-center">
         <span className="font-display font-bold text-sm">{hint}</span>
       </div>
     </div>

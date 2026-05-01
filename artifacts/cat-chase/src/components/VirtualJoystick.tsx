@@ -27,42 +27,64 @@ export const VirtualJoystick = ({ onChange }: Props) => {
     onChange(sx / max, sy / max);
   };
 
+  const release = () => {
+    activeId.current = null;
+    setStick(null);
+    onChange(0, 0);
+  };
+
   return (
     <div
-      className="fixed bottom-6 left-6 z-30 touch-none select-none md:hidden"
+      className="touch-none select-none"
       onTouchStart={(e) => {
+        e.preventDefault();
         const t = e.changedTouches[0];
         if (!t) return;
         activeId.current = t.identifier;
         compute(t.clientX, t.clientY);
       }}
       onTouchMove={(e) => {
+        e.preventDefault();
         for (const t of Array.from(e.changedTouches)) {
-          if (t.identifier === activeId.current) {
-            compute(t.clientX, t.clientY);
-          }
+          if (t.identifier === activeId.current) compute(t.clientX, t.clientY);
         }
       }}
       onTouchEnd={(e) => {
         for (const t of Array.from(e.changedTouches)) {
-          if (t.identifier === activeId.current) {
-            activeId.current = null;
-            setStick(null);
-            onChange(0, 0);
-          }
+          if (t.identifier === activeId.current) release();
         }
       }}
+      onTouchCancel={release}
     >
       <div
         ref={baseRef}
-        className="relative h-32 w-32 rounded-full border-4 border-primary/40 bg-card/70 backdrop-blur shadow-lg"
+        className="relative h-32 w-32 rounded-full shadow-lg"
+        style={{
+          border: "3px solid rgba(255,255,255,0.35)",
+          background: "rgba(255,255,255,0.18)",
+          backdropFilter: "blur(6px)",
+        }}
       >
+        {/* Direction arrows */}
+        <div className="absolute inset-0 pointer-events-none" style={{ opacity: stick ? 0.25 : 0.45 }}>
+          <span className="absolute top-1.5 left-1/2 -translate-x-1/2 text-white text-xs font-bold">▲</span>
+          <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 text-white text-xs font-bold">▼</span>
+          <span className="absolute left-1.5 top-1/2 -translate-y-1/2 text-white text-xs font-bold">◀</span>
+          <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-white text-xs font-bold">▶</span>
+        </div>
+        {/* Stick knob */}
         <div
-          className="absolute h-14 w-14 rounded-full bg-primary border-4 border-primary-border shadow-md"
+          className="absolute rounded-full shadow-md"
           style={{
-            left: `calc(50% - 28px + ${stick?.x ?? 0}px)`,
-            top: `calc(50% - 28px + ${stick?.y ?? 0}px)`,
-            transition: stick ? "none" : "all 120ms",
+            width: 52,
+            height: 52,
+            left: `calc(50% - 26px + ${stick?.x ?? 0}px)`,
+            top: `calc(50% - 26px + ${stick?.y ?? 0}px)`,
+            background: stick
+              ? "rgba(255,255,255,0.9)"
+              : "rgba(255,255,255,0.75)",
+            border: "3px solid rgba(255,255,255,0.95)",
+            transition: stick ? "none" : "all 150ms ease-out",
           }}
         />
       </div>

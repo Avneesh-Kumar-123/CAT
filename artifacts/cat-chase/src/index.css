@@ -339,4 +339,17 @@
     from { transform: translateX(-100%); }
     to { transform: translateX(100vw); }
   }
+
+  @keyframes catch-ring {
+    0% { transform: scale(0.5); opacity: 0.9; }
+    100% { transform: scale(2.5); opacity: 0; }
+  }
+  .animate-catch-ring { animation: catch-ring 0.4s ease-out forwards; }
+}
+
+/* Mobile safe area support */
+@supports (padding: max(0px)) {
+  .safe-bottom {
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
 }
