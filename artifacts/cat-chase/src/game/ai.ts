@@ -111,11 +111,28 @@ export const updateMouseAI = (
   now: number,
   speedMul: number,
   frozenUntil: number,
+  cheeseTarget?: Vec2 | null,
 ): Vec2 => {
   if (now < frozenUntil) {
     m.vel.x *= 0.6;
     m.vel.y *= 0.6;
     return { x: 0, y: 0 };
+  }
+
+  // Cheese attraction: overrides normal flee behaviour
+  if (cheeseTarget && now > m.pauseUntil) {
+    const dx = cheeseTarget.x - m.pos.x;
+    const dy = cheeseTarget.y - m.pos.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 1) {
+      const speed = level.mouseSpeed * speedMul * 0.72; // slower — distracted by food
+      m.vel.x += ((dx / dist) * speed - m.vel.x) * 0.16;
+      m.vel.y += ((dy / dist) * speed - m.vel.y) * 0.16;
+      if (Math.abs(m.vel.x) > 5 || Math.abs(m.vel.y) > 5) {
+        m.facing = Math.atan2(m.vel.y, m.vel.x);
+      }
+      return { x: m.vel.x * dt, y: m.vel.y * dt };
+    }
   }
 
   const ai = m.isDecoy ? "darty" : level.mouseAI;

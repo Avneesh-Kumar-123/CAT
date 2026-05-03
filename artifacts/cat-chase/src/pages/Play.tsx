@@ -59,6 +59,7 @@ export const Play = ({ levelId, save, onSave }: Props) => {
     miceLeft: number;
     miceTotal: number;
     combo: number;
+    cheeseLeft: number;
   }>({
     score: 0,
     timeLeft: level.time,
@@ -67,6 +68,7 @@ export const Play = ({ levelId, save, onSave }: Props) => {
     miceLeft: level.mouseCount ?? 1,
     miceTotal: level.mouseCount ?? 1,
     combo: 0,
+    cheeseLeft: 2,
   });
 
   useEffect(() => {
@@ -268,6 +270,8 @@ export const Play = ({ levelId, save, onSave }: Props) => {
           miceTotal={hud.miceTotal}
           combo={hud.combo}
           sound={save.settings.sound}
+          cheeseLeft={hud.cheeseLeft}
+          cheeseMax={2}
           onPause={() => {
             sfx.click();
             setPaused(true);
