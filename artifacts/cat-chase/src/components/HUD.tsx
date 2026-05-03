@@ -16,8 +16,6 @@ type HUDProps = {
   miceTotal: number;
   combo: number;
   sound: boolean;
-  cheeseLeft: number;
-  cheeseMax: number;
   onPause: () => void;
   onToggleSound: () => void;
 };
@@ -34,8 +32,6 @@ const HUDInner = ({
   miceTotal,
   combo,
   sound,
-  cheeseLeft,
-  cheeseMax,
   onPause,
   onToggleSound,
 }: HUDProps) => {
@@ -59,22 +55,6 @@ const HUDInner = ({
             <div className="text-[10px] sm:text-xs uppercase font-bold text-muted-foreground tracking-wider">Stage</div>
             <div className="font-display text-sm sm:text-lg font-bold leading-none truncate">{levelName}</div>
           </div>
-
-          {/* Cheese bait counter */}
-          {cheeseMax > 0 && (
-            <div
-              className={`bg-card/90 backdrop-blur border-2 rounded-xl sm:rounded-2xl px-2 sm:px-3 py-1.5 sm:py-2 shadow-md transition-all ${
-                cheeseLeft > 0 ? "border-amber-400" : "border-card-border opacity-50"
-              }`}
-              title={cheeseLeft > 0 ? "Click on the arena to place cheese — lures the mouse!" : "No cheese left"}
-            >
-              <div className="text-[9px] sm:text-xs uppercase font-bold text-muted-foreground tracking-wider">Bait</div>
-              <div className="font-display text-base sm:text-xl font-bold leading-none flex items-center gap-0.5">
-                <span>🧀</span>
-                <span className={cheeseLeft > 0 ? "text-amber-500" : "text-muted-foreground"}>×{cheeseLeft}</span>
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Center timer ring */}
@@ -170,15 +150,6 @@ const HUDInner = ({
             <div className="font-mono text-xs text-muted-foreground">
               {remaining.toFixed(1)}s
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Cheese hint — shown when cheese is available */}
-      {cheeseLeft > 0 && (
-        <div className="max-w-5xl mx-auto mt-1 flex justify-center pointer-events-none">
-          <div className="bg-amber-50/90 border border-amber-300 text-amber-800 rounded-full px-3 py-0.5 text-[11px] font-bold shadow">
-            🧀 Click anywhere to drop cheese bait!
           </div>
         </div>
       )}

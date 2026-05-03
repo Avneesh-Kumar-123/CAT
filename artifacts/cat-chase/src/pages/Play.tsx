@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Play as PlayIcon, RotateCcw, ChevronRight, Home, Settings as SettingsIcon, Trophy } from "lucide-react";
 import { GameCanvas } from "@/components/GameCanvas";
 import { HUD } from "@/components/HUD";
+import { AbilityBar } from "@/components/AbilityBar";
 import { VirtualJoystick } from "@/components/VirtualJoystick";
 import { Modal } from "@/components/Modal";
 import { StarRating } from "@/components/StarRating";
@@ -51,6 +52,8 @@ export const Play = ({ levelId, save, onSave }: Props) => {
   const catchFlashTimer = useRef<ReturnType<typeof setTimeout>>();
   const milestoneTimer = useRef<ReturnType<typeof setTimeout>>();
 
+  const abilityRef = useRef({ cheese: () => {}, freeze: () => {} });
+
   const [hud, setHud] = useState<{
     score: number;
     timeLeft: number;
@@ -59,7 +62,9 @@ export const Play = ({ levelId, save, onSave }: Props) => {
     miceLeft: number;
     miceTotal: number;
     combo: number;
-    cheeseLeft: number;
+    cheeseCooldownUntil: number;
+    freezePowerCooldownUntil: number;
+    frozenUntil: number;
   }>({
     score: 0,
     timeLeft: level.time,
@@ -68,7 +73,9 @@ export const Play = ({ levelId, save, onSave }: Props) => {
     miceLeft: level.mouseCount ?? 1,
     miceTotal: level.mouseCount ?? 1,
     combo: 0,
-    cheeseLeft: 2,
+    cheeseCooldownUntil: 0,
+    freezePowerCooldownUntil: 0,
+    frozenUntil: 0,
   });
 
   useEffect(() => {
@@ -166,6 +173,7 @@ export const Play = ({ levelId, save, onSave }: Props) => {
             paused={effectivelyPaused}
             joystick={joy}
             catSkin={catSkin}
+            abilityRef={abilityRef}
             onCatch={handleCatch}
             onTimeUp={handleTimeUp}
             onTrap={handleTrap}
@@ -270,13 +278,20 @@ export const Play = ({ levelId, save, onSave }: Props) => {
           miceTotal={hud.miceTotal}
           combo={hud.combo}
           sound={save.settings.sound}
-          cheeseLeft={hud.cheeseLeft}
-          cheeseMax={2}
           onPause={() => {
             sfx.click();
             setPaused(true);
           }}
           onToggleSound={toggleSound}
+        />
+
+        <AbilityBar
+          cheeseCooldownUntil={hud.cheeseCooldownUntil}
+          freezeCooldownUntil={hud.freezePowerCooldownUntil}
+          frozenUntil={hud.frozenUntil}
+          onCheese={() => abilityRef.current.cheese()}
+          onFreeze={() => abilityRef.current.freeze()}
+          disabled={effectivelyPaused || outcome !== null}
         />
 
         {/* Catch flash overlay */}

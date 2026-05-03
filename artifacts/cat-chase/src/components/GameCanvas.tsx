@@ -42,6 +42,7 @@ type GameCanvasProps = {
   paused: boolean;
   joystick: { x: number; y: number };
   catSkin?: string;
+  abilityRef?: { current: { cheese: () => void; freeze: () => void } };
   onCatch: (timeRemaining: number, score: number) => void;
   onTimeUp: (score: number) => void;
   onTrap: () => void;
@@ -53,7 +54,9 @@ type GameCanvasProps = {
     miceLeft: number;
     miceTotal: number;
     combo: number;
-    cheeseLeft: number;
+    cheeseCooldownUntil: number;
+    freezePowerCooldownUntil: number;
+    frozenUntil: number;
   }) => void;
 };
 
@@ -69,6 +72,7 @@ export const GameCanvas = ({
   paused,
   joystick,
   catSkin = "orange",
+  abilityRef,
   onCatch,
   onTimeUp,
   onTrap,
@@ -122,7 +126,8 @@ export const GameCanvas = ({
     lastCatchAt: 0,
     combo: 0,
     cheeses: [] as CheeseBait[],
-    cheeseLeft: CHEESE_MAX,
+    cheeseCooldownUntil: 0,
+    freezePowerCooldownUntil: 0,
   });
 
   // initialize level
@@ -187,7 +192,8 @@ export const GameCanvas = ({
     s.lastCatchAt = 0;
     s.combo = 0;
     s.cheeses = [];
-    s.cheeseLeft = CHEESE_MAX;
+    s.cheeseCooldownUntil = 0;
+    s.freezePowerCooldownUntil = 0;
   }, [level]);
 
   // keyboard
@@ -216,7 +222,8 @@ export const GameCanvas = ({
     if (!canvas) return;
     const place = (clientX: number, clientY: number) => {
       const s = stateRef.current;
-      if (pausedRef.current || s.catCaught || s.cheeseLeft <= 0) return;
+      const now = performance.now();
+      if (pausedRef.current || s.catCaught || now < s.cheeseCooldownUntil) return;
       const rect = canvas.getBoundingClientRect();
       const px = clientX - rect.left;
       const py = clientY - rect.top;
@@ -226,8 +233,9 @@ export const GameCanvas = ({
       const W = ARENA.w;
       const H = ARENA.h;
       if (ax < 24 || ax > W - 24 || ay < 24 || ay > H - 24) return;
-      s.cheeses.push({ x: ax, y: ay, placedAt: performance.now(), eatenAt: null });
-      s.cheeseLeft--;
+      s.cheeses = s.cheeses.filter((c) => c.eatenAt !== null);
+      s.cheeses.push({ x: ax, y: ay, placedAt: now, eatenAt: null });
+      s.cheeseCooldownUntil = now + 8000;
       sfx.click();
     };
     const onClick = (e: MouseEvent) => place(e.clientX, e.clientY);
@@ -245,6 +253,35 @@ export const GameCanvas = ({
       canvas.removeEventListener("touchend", onTouch);
     };
   }, []);
+
+  // expose ability callbacks via ref (cheese bait + freeze)
+  useEffect(() => {
+    if (!abilityRef) return;
+    abilityRef.current.cheese = () => {
+      const s = stateRef.current;
+      const now = performance.now();
+      if (pausedRef.current || s.catCaught || now < s.cheeseCooldownUntil) return;
+      let tx = ARENA.w / 2 + (Math.random() - 0.5) * 300;
+      let ty = ARENA.h / 2 + (Math.random() - 0.5) * 200;
+      if (s.mice.length > 0) {
+        const m = s.mice[Math.floor(Math.random() * s.mice.length)]!;
+        tx = Math.max(40, Math.min(ARENA.w - 40, m.pos.x + (Math.random() - 0.5) * 160));
+        ty = Math.max(40, Math.min(ARENA.h - 40, m.pos.y + (Math.random() - 0.5) * 160));
+      }
+      s.cheeses = s.cheeses.filter((c) => c.eatenAt !== null);
+      s.cheeses.push({ x: tx, y: ty, placedAt: now, eatenAt: null });
+      s.cheeseCooldownUntil = now + 8000;
+      sfx.click();
+    };
+    abilityRef.current.freeze = () => {
+      const s = stateRef.current;
+      const now = performance.now();
+      if (pausedRef.current || s.catCaught || now < s.freezePowerCooldownUntil) return;
+      s.frozenUntil = now + 2500;
+      s.freezePowerCooldownUntil = now + 10000;
+      sfx.click();
+    };
+  }, [abilityRef]);
 
   // game loop
   useEffect(() => {
@@ -421,6 +458,12 @@ export const GameCanvas = ({
           }
         }
         s.mice = survivors;
+        // auto-expire uneaten cheese after 5 seconds
+        for (const c of s.cheeses) {
+          if (c.eatenAt === null && now - c.placedAt > 5000) {
+            c.eatenAt = now;
+          }
+        }
         // remove cheeses eaten more than 700ms ago
         s.cheeses = s.cheeses.filter((c) => c.eatenAt === null || now - c.eatenAt < 700);
         if (s.mice.length === 0) {
@@ -684,7 +727,9 @@ export const GameCanvas = ({
           miceLeft: s.mice.length,
           miceTotal: s.miceTotal,
           combo: now - s.lastCatchAt < 2500 ? s.combo : 0,
-          cheeseLeft: s.cheeseLeft,
+          cheeseCooldownUntil: s.cheeseCooldownUntil,
+          freezePowerCooldownUntil: s.freezePowerCooldownUntil,
+          frozenUntil: s.frozenUntil,
         });
       }
     };
