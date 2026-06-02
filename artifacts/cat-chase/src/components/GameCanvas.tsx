@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { LevelDef, Obstacle, PowerUp, PowerUpKind, Vec2 } from "@/game/types";
+import type React from "react";
+import type { CheeseBait, LevelDef, Obstacle, PowerUp, PowerUpKind, Vec2 } from "@/game/types";
 import { ARENA } from "@/game/levels";
 import { getSkin, type CatSkin } from "@/game/skins";
 import {
@@ -23,17 +24,6 @@ type Particle = {
   size: number;
 };
 
-type CheeseBait = {
-  x: number;
-  y: number;
-  placedAt: number;
-  eatenAt: number | null;
-};
-
-const CHEESE_MAX = 2;
-const CHEESE_ATTRACT_DIST = 420;
-const CHEESE_GRAB_DIST = 28;
-
 type ActivePower = { kind: PowerUpKind; until: number };
 
 type GameCanvasProps = {
@@ -42,7 +32,9 @@ type GameCanvasProps = {
   paused: boolean;
   joystick: { x: number; y: number };
   catSkin?: string;
-  abilityRef?: { current: { cheese: () => void; freeze: () => void } };
+  controlMode?: "tap" | "joystick";
+  tapTargetRef?: React.RefObject<{ x: number; y: number } | null>;
+  cheesePlaceRef?: React.RefObject<{ x: number; y: number } | null>;
   onCatch: (timeRemaining: number, score: number) => void;
   onTimeUp: (score: number) => void;
   onTrap: () => void;
@@ -54,9 +46,7 @@ type GameCanvasProps = {
     miceLeft: number;
     miceTotal: number;
     combo: number;
-    cheeseCooldownUntil: number;
-    freezePowerCooldownUntil: number;
-    frozenUntil: number;
+    cheeseAvailable: boolean;
   }) => void;
 };
 
@@ -72,7 +62,9 @@ export const GameCanvas = ({
   paused,
   joystick,
   catSkin = "orange",
-  abilityRef,
+  controlMode = "joystick",
+  tapTargetRef,
+  cheesePlaceRef,
   onCatch,
   onTimeUp,
   onTrap,
@@ -81,7 +73,6 @@ export const GameCanvas = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const lastEmitRef = useRef(0);
-  const transformRef = useRef({ scale: 1, offX: 0, offY: 0 });
   const [shake, setShake] = useState(0);
 
   // Stabilize props via refs so the game loop effect doesn't restart each frame
@@ -101,6 +92,8 @@ export const GameCanvas = ({
   useLayoutEffect(() => { onTimeUpRef.current = onTimeUp; }, [onTimeUp]);
   useLayoutEffect(() => { onTrapRef.current = onTrap; }, [onTrap]);
   useLayoutEffect(() => { onStateRef.current = onState; }, [onState]);
+  const controlModeRef = useRef(controlMode);
+  useLayoutEffect(() => { controlModeRef.current = controlMode; }, [controlMode]);
 
   const stateRef = useRef({
     cat: { x: 80, y: 80 } as Vec2,
@@ -125,14 +118,8 @@ export const GameCanvas = ({
     catCaught: false,
     lastCatchAt: 0,
     combo: 0,
-    cheeses: [] as CheeseBait[],
-    cheeseCooldownUntil: 0,
-    freezePowerCooldownUntil: 0,
-    bonusMouse: null as MouseState | null,
-    bonusMouseDeadline: 0,
-    bonusMouseSpawnAt: 0,
-    bonusMouseCaught: false,
-    speedEscalation: 1,
+    cheeseBait: null as CheeseBait | null,
+    cheeseUsed: false,
   });
 
   // initialize level
@@ -140,7 +127,7 @@ export const GameCanvas = ({
     const s = stateRef.current;
     // deep-copy obstacles so moving ones don't mutate the level def
     s.obstacles = level.obstacles.map((o) => ({ ...o, origin: o.origin ? { ...o.origin } : undefined }));
-    s.cat = { x: 80, y: 80 };
+    s.cat = level.catSpawn ? { ...level.catSpawn } : { x: 80, y: 80 };
     s.catVel = { x: 0, y: 0 };
     s.catFacing = 0;
     s.catBounce = 0;
@@ -196,14 +183,8 @@ export const GameCanvas = ({
     s.catCaught = false;
     s.lastCatchAt = 0;
     s.combo = 0;
-    s.cheeses = [];
-    s.cheeseCooldownUntil = 0;
-    s.freezePowerCooldownUntil = 0;
-    s.bonusMouse = null;
-    s.bonusMouseDeadline = 0;
-    s.bonusMouseSpawnAt = performance.now() + 15000 + Math.random() * 15000;
-    s.bonusMouseCaught = false;
-    s.speedEscalation = 1;
+    s.cheeseBait = null;
+    s.cheeseUsed = false;
   }, [level]);
 
   // keyboard
@@ -226,73 +207,6 @@ export const GameCanvas = ({
     };
   }, []);
 
-  // cheese placement — click/tap on the canvas
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const place = (clientX: number, clientY: number) => {
-      const s = stateRef.current;
-      const now = performance.now();
-      if (pausedRef.current || s.catCaught || now < s.cheeseCooldownUntil) return;
-      const rect = canvas.getBoundingClientRect();
-      const px = clientX - rect.left;
-      const py = clientY - rect.top;
-      const { scale, offX, offY } = transformRef.current;
-      const ax = (px - offX) / scale;
-      const ay = (py - offY) / scale;
-      const W = ARENA.w;
-      const H = ARENA.h;
-      if (ax < 24 || ax > W - 24 || ay < 24 || ay > H - 24) return;
-      s.cheeses = s.cheeses.filter((c) => c.eatenAt !== null);
-      s.cheeses.push({ x: ax, y: ay, placedAt: now, eatenAt: null });
-      s.cheeseCooldownUntil = now + 8000;
-      sfx.click();
-    };
-    const onClick = (e: MouseEvent) => place(e.clientX, e.clientY);
-    const onTouch = (e: TouchEvent) => {
-      if (e.changedTouches.length === 1) {
-        e.preventDefault();
-        const t = e.changedTouches[0]!;
-        place(t.clientX, t.clientY);
-      }
-    };
-    canvas.addEventListener("click", onClick);
-    canvas.addEventListener("touchend", onTouch, { passive: false });
-    return () => {
-      canvas.removeEventListener("click", onClick);
-      canvas.removeEventListener("touchend", onTouch);
-    };
-  }, []);
-
-  // expose ability callbacks via ref (cheese bait + freeze)
-  useEffect(() => {
-    if (!abilityRef) return;
-    abilityRef.current.cheese = () => {
-      const s = stateRef.current;
-      const now = performance.now();
-      if (pausedRef.current || s.catCaught || now < s.cheeseCooldownUntil) return;
-      let tx = ARENA.w / 2 + (Math.random() - 0.5) * 300;
-      let ty = ARENA.h / 2 + (Math.random() - 0.5) * 200;
-      if (s.mice.length > 0) {
-        const m = s.mice[Math.floor(Math.random() * s.mice.length)]!;
-        tx = Math.max(40, Math.min(ARENA.w - 40, m.pos.x + (Math.random() - 0.5) * 160));
-        ty = Math.max(40, Math.min(ARENA.h - 40, m.pos.y + (Math.random() - 0.5) * 160));
-      }
-      s.cheeses = s.cheeses.filter((c) => c.eatenAt !== null);
-      s.cheeses.push({ x: tx, y: ty, placedAt: now, eatenAt: null });
-      s.cheeseCooldownUntil = now + 8000;
-      sfx.click();
-    };
-    abilityRef.current.freeze = () => {
-      const s = stateRef.current;
-      const now = performance.now();
-      if (pausedRef.current || s.catCaught || now < s.freezePowerCooldownUntil) return;
-      s.frozenUntil = now + 2500;
-      s.freezePowerCooldownUntil = now + 10000;
-      sfx.click();
-    };
-  }, [abilityRef]);
-
   // game loop
   useEffect(() => {
     let raf = 0;
@@ -303,6 +217,16 @@ export const GameCanvas = ({
       const H = ARENA.h;
 
       const isPaused = pausedRef.current;
+
+      // compute canvas layout — needed for both rendering and tap-to-move
+      const cw = ctx.canvas.clientWidth;
+      const ch = ctx.canvas.clientHeight;
+      const scaleX = cw / W;
+      const scaleY = ch / H;
+      const scale = Math.min(scaleX, scaleY);
+      const offX = (cw - W * scale) / 2;
+      const offY = (ch - H * scale) / 2;
+
       // update timer
       if (!isPaused && !s.catCaught) {
         s.timeLeft -= dt;
@@ -329,10 +253,34 @@ export const GameCanvas = ({
       if (k.has("arrowright") || k.has("d")) inputX += 1;
       if (k.has("arrowup") || k.has("w")) inputY -= 1;
       if (k.has("arrowdown") || k.has("s")) inputY += 1;
-      const j = joystickRef.current;
-      if (j.x !== 0 || j.y !== 0) {
-        inputX = j.x;
-        inputY = j.y;
+      if (controlModeRef.current === "tap") {
+        const tap = tapTargetRef?.current;
+        if (tap && !isPaused && !s.catCaught) {
+          const canvas = canvasRef.current;
+          if (canvas) {
+            const rect = canvas.getBoundingClientRect();
+            const localX = tap.x - rect.left;
+            const localY = tap.y - rect.top;
+            const worldX = (localX - offX) / scale;
+            const worldY = (localY - offY) / scale;
+            const ddx = worldX - s.cat.x;
+            const ddy = worldY - s.cat.y;
+            const dist = Math.hypot(ddx, ddy);
+            // Only move if finger is not right on top of the cat — prevents jitter.
+            // Do NOT clear the ref here; Play.tsx clears it on touchend so the cat
+            // keeps following while the finger is held and stops the moment it lifts.
+            if (dist > 6) {
+              inputX = ddx / dist;
+              inputY = ddy / dist;
+            }
+          }
+        }
+      } else {
+        const j = joystickRef.current;
+        if (j.x !== 0 || j.y !== 0) {
+          inputX = j.x;
+          inputY = j.y;
+        }
       }
       const mag = Math.hypot(inputX, inputY);
       if (mag > 1) {
@@ -404,60 +352,40 @@ export const GameCanvas = ({
         updateMovingObstacles(s.obstacles, dt);
       }
 
+      // ── Cheese bait placement ──────────────────────────────────────────────
+      if (!isPaused && !s.catCaught && cheesePlaceRef?.current && !s.cheeseUsed) {
+        const canvas = canvasRef.current;
+        if (canvas) {
+          const place = cheesePlaceRef.current;
+          cheesePlaceRef.current = null;
+          const rect = canvas.getBoundingClientRect();
+          const localX = place.x - rect.left;
+          const localY = place.y - rect.top;
+          const wx = Math.max(20, Math.min(W - 20, (localX - offX) / scale));
+          const wy = Math.max(20, Math.min(H - 20, (localY - offY) / scale));
+          s.cheeseBait = { x: wx, y: wy, placedAt: now, duration: 4000 };
+          s.cheeseUsed = true;
+          sfx.power();
+        }
+      }
+      // Expire cheese after its duration
+      if (s.cheeseBait && now - s.cheeseBait.placedAt >= s.cheeseBait.duration) {
+        s.cheeseBait = null;
+      }
+
       // mice update + catch check
       if (!isPaused && !s.catCaught) {
-        // escalate mouse speed as time runs out — 1.0x at start → 1.45x at end
-        s.speedEscalation = 1 + Math.min(0.45, (1 - s.timeLeft / level.time) * 0.55);
-        const effectiveSpeedMul = difficultyMulRef.current * s.speedEscalation;
         const survivors: MouseState[] = [];
         for (const m of s.mice) {
-          // Find nearest uneaten cheese within attraction range
-          let cheeseTarget: Vec2 | null = null;
-          let nearestCheeseDist = CHEESE_ATTRACT_DIST;
-          for (const c of s.cheeses) {
-            if (c.eatenAt !== null) continue;
-            const cd = Math.hypot(c.x - m.pos.x, c.y - m.pos.y);
-            if (cd < nearestCheeseDist) {
-              nearestCheeseDist = cd;
-              cheeseTarget = c;
-            }
-          }
-          // Check if mouse reached cheese
-          if (cheeseTarget) {
-            const reachDist = Math.hypot(cheeseTarget.x - m.pos.x, cheeseTarget.y - m.pos.y);
-            if (reachDist < CHEESE_GRAB_DIST) {
-              const ate = s.cheeses.find((c) => c.eatenAt === null && c.x === cheeseTarget!.x && c.y === cheeseTarget!.y);
-              if (ate) {
-                ate.eatenAt = now;
-                m.pauseUntil = now + 1600;
-                s.floatTexts.push({ x: ate.x, y: ate.y - 28, text: "😋 Nom nom!", life: 1.2, color: "#f59e0b" });
-              }
-              cheeseTarget = null;
-            }
-          }
           const d = updateMouseAI(
             m, s.cat, level, s.obstacles, W, H, dt, now,
-            effectiveSpeedMul, s.frozenUntil, cheeseTarget,
+            difficultyMulRef.current, s.frozenUntil, s.cheeseBait,
           );
           const moved = moveWithCollision(
             m.pos, MOUSE_RADIUS, d.x, d.y, s.obstacles, W, H,
             ["wall", "soft", "moving"],
           );
           m.pos = moved.pos;
-          // faint speed trail when mouse is running fast
-          const mspd = Math.hypot(m.vel.x, m.vel.y);
-          if (mspd > 90 && Math.random() < 0.3) {
-            s.particles.push({
-              x: m.pos.x + (Math.random() - 0.5) * 8,
-              y: m.pos.y + (Math.random() - 0.5) * 8,
-              vx: (Math.random() - 0.5) * 18,
-              vy: (Math.random() - 0.5) * 18,
-              life: 0.2,
-              maxLife: 0.2,
-              color: level.theme.accent,
-              size: 2 + Math.random() * 1.5,
-            });
-          }
           if (circleHits(s.cat, CAT_RADIUS, m.pos, MOUSE_RADIUS)) {
             // caught one!
             sfx.catch();
@@ -485,14 +413,6 @@ export const GameCanvas = ({
           }
         }
         s.mice = survivors;
-        // auto-expire uneaten cheese after 5 seconds
-        for (const c of s.cheeses) {
-          if (c.eatenAt === null && now - c.placedAt > 5000) {
-            c.eatenAt = now;
-          }
-        }
-        // remove cheeses eaten more than 700ms ago
-        s.cheeses = s.cheeses.filter((c) => c.eatenAt === null || now - c.eatenAt < 700);
         if (s.mice.length === 0) {
           s.catCaught = true;
           setShake(0.6);
@@ -505,87 +425,13 @@ export const GameCanvas = ({
         for (const d of s.decoys) {
           const dd = updateMouseAI(
             d, s.cat, level, s.obstacles, W, H, dt, now,
-            difficultyMulRef.current * s.speedEscalation, s.frozenUntil,
+            difficultyMulRef.current, s.frozenUntil, s.cheeseBait,
           );
           const moved = moveWithCollision(
             d.pos, MOUSE_RADIUS, dd.x, dd.y, s.obstacles, W, H,
             ["wall", "soft", "moving"],
           );
           d.pos = moved.pos;
-        }
-      }
-
-      // bonus golden mouse
-      if (!isPaused && !s.catCaught) {
-        // spawn once per level, after delay, only while mice remain
-        if (!s.bonusMouse && !s.bonusMouseCaught && s.mice.length > 0 && now > s.bonusMouseSpawnAt) {
-          const pos = findOpenPosition(W, H, s.obstacles, MOUSE_RADIUS);
-          s.bonusMouse = {
-            pos,
-            vel: { x: 0, y: 0 },
-            facing: Math.random() * Math.PI * 2,
-            pauseUntil: 0,
-            dartUntil: 0,
-            dartDir: { x: 1, y: 0 },
-          };
-          s.bonusMouseDeadline = now + 8000;
-          s.floatTexts.push({ x: pos.x, y: pos.y - 44, text: "⭐ BONUS MOUSE!", life: 1.8, color: "#fbbf24" });
-        }
-
-        if (s.bonusMouse) {
-          if (now > s.bonusMouseDeadline) {
-            s.floatTexts.push({ x: s.bonusMouse.pos.x, y: s.bonusMouse.pos.y - 20, text: "💨 Escaped!", life: 1.0, color: "#9ca3af" });
-            s.bonusMouse = null;
-          } else {
-            // boss AI + 1.6× speed, ignores cheese
-            const fastLevel = { ...level, mouseSpeed: level.mouseSpeed * 1.6, mouseAI: "boss" as const };
-            const bd = updateMouseAI(
-              s.bonusMouse, s.cat, fastLevel, s.obstacles, W, H, dt, now,
-              difficultyMulRef.current * s.speedEscalation, s.frozenUntil,
-            );
-            const bMoved = moveWithCollision(
-              s.bonusMouse.pos, MOUSE_RADIUS, bd.x, bd.y, s.obstacles, W, H,
-              ["wall", "soft", "moving"],
-            );
-            s.bonusMouse.pos = bMoved.pos;
-            // golden sparkle trail
-            if (Math.random() < 0.35) {
-              s.particles.push({
-                x: s.bonusMouse.pos.x + (Math.random() - 0.5) * 14,
-                y: s.bonusMouse.pos.y + (Math.random() - 0.5) * 14,
-                vx: (Math.random() - 0.5) * 30,
-                vy: -25 - Math.random() * 35,
-                life: 0.5,
-                maxLife: 0.5,
-                color: ["#fbbf24", "#fde047", "#f59e0b"][Math.floor(Math.random() * 3)]!,
-                size: 3 + Math.random() * 2.5,
-              });
-            }
-            // catch check
-            if (circleHits(s.cat, CAT_RADIUS, s.bonusMouse.pos, MOUSE_RADIUS)) {
-              sfx.catch();
-              sfx.squeak();
-              s.score += 500;
-              s.bonusMouseCaught = true;
-              // star burst
-              for (let i = 0; i < 24; i++) {
-                const a = (i / 24) * Math.PI * 2;
-                s.particles.push({
-                  x: s.bonusMouse.pos.x,
-                  y: s.bonusMouse.pos.y,
-                  vx: Math.cos(a) * (70 + Math.random() * 90),
-                  vy: Math.sin(a) * (70 + Math.random() * 90),
-                  life: 0.9,
-                  maxLife: 0.9,
-                  color: ["#fbbf24", "#f59e0b", "#fde047", "#fff7"][i % 4]!,
-                  size: 4 + Math.random() * 3,
-                });
-              }
-              s.floatTexts.push({ x: s.bonusMouse.pos.x, y: s.bonusMouse.pos.y - 36, text: "⭐ BONUS! +500", life: 2.0, color: "#fbbf24" });
-              setShake(0.5);
-              s.bonusMouse = null;
-            }
-          }
         }
       }
 
@@ -626,19 +472,11 @@ export const GameCanvas = ({
 
       // ===== render =====
       const dpr = window.devicePixelRatio || 1;
-      const cw = ctx.canvas.clientWidth;
-      const ch = ctx.canvas.clientHeight;
       if (ctx.canvas.width !== Math.round(cw * dpr) || ctx.canvas.height !== Math.round(ch * dpr)) {
         ctx.canvas.width = Math.round(cw * dpr);
         ctx.canvas.height = Math.round(ch * dpr);
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const scaleX = cw / W;
-      const scaleY = ch / H;
-      const scale = Math.min(scaleX, scaleY);
-      const offX = (cw - W * scale) / 2;
-      const offY = (ch - H * scale) / 2;
-      transformRef.current = { scale, offX, offY };
 
       // backdrop
       ctx.fillStyle = level.theme.bgGradient[1];
@@ -754,10 +592,58 @@ export const GameCanvas = ({
         ctx.restore();
       }
 
-      // cheeses
-      for (const c of s.cheeses) {
-        const alpha = c.eatenAt !== null ? Math.max(0, 1 - (now - c.eatenAt) / 700) : 1;
-        if (alpha > 0) drawCheese(ctx, c.x, c.y, alpha, now);
+      // ── Cheese bait rendering ─────────────────────────────────────────────
+      if (s.cheeseBait) {
+        const cb = s.cheeseBait;
+        const elapsed = now - cb.placedAt;
+        const progress = Math.max(0, 1 - elapsed / cb.duration);
+        // fade out in the last 800ms
+        const fadeAlpha = elapsed > cb.duration - 800 ? (progress * cb.duration) / 800 : 1;
+        const pulse = 1 + Math.sin(now / 180) * 0.06;
+
+        ctx.save();
+        ctx.translate(cb.x, cb.y);
+        ctx.scale(pulse, pulse);
+        ctx.globalAlpha = Math.min(1, fadeAlpha);
+
+        // outer glow ring
+        const glow = ctx.createRadialGradient(0, 0, 8, 0, 0, 34);
+        glow.addColorStop(0, "rgba(253, 224, 71, 0.55)");
+        glow.addColorStop(1, "rgba(253, 224, 71, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, 34, 0, Math.PI * 2);
+        ctx.fill();
+
+        // cheese body
+        ctx.beginPath();
+        ctx.arc(0, 0, 17, 0, Math.PI * 2);
+        ctx.fillStyle = "#fcd34d";
+        ctx.fill();
+        ctx.strokeStyle = "#b45309";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // cheese holes
+        ctx.fillStyle = "#a16207";
+        const holes: [number, number, number][] = [[-5, -3, 3.2], [5, 4, 2.6], [-2, 6, 2.2]];
+        for (const [hx, hy, hr] of holes) {
+          ctx.beginPath();
+          ctx.arc(hx, hy, hr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // shrinking timer arc (green → red)
+        const arcEnd = -Math.PI / 2 + Math.PI * 2 * progress;
+        ctx.beginPath();
+        ctx.arc(0, 0, 23, -Math.PI / 2, arcEnd);
+        ctx.strokeStyle = progress > 0.35 ? "#16a34a" : "#dc2626";
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.stroke();
+
+        ctx.restore();
+        ctx.globalAlpha = 1;
       }
 
       // mouse trail when speed boost
@@ -776,40 +662,6 @@ export const GameCanvas = ({
         drawMouse(ctx, m.pos.x, m.pos.y, m.facing, now, variant, level.theme.accent);
       }
       for (const d of s.decoys) drawMouse(ctx, d.pos.x, d.pos.y, d.facing, now, "decoy", level.theme.accent);
-
-      // bonus golden mouse
-      if (s.bonusMouse) {
-        const bm = s.bonusMouse;
-        const timeRatio = Math.max(0, (s.bonusMouseDeadline - now) / 8000);
-        const pulse = 1 + Math.sin(now / 110) * 0.13;
-        // golden radial glow aura
-        ctx.save();
-        const grad = ctx.createRadialGradient(bm.pos.x, bm.pos.y, 0, bm.pos.x, bm.pos.y, MOUSE_RADIUS * 2.4 * pulse);
-        grad.addColorStop(0, "rgba(251,191,36,0.55)");
-        grad.addColorStop(1, "rgba(251,191,36,0)");
-        ctx.beginPath();
-        ctx.arc(bm.pos.x, bm.pos.y, MOUSE_RADIUS * 2.4 * pulse, 0, Math.PI * 2);
-        ctx.fillStyle = grad;
-        ctx.fill();
-        ctx.restore();
-        // draw the mouse itself in gold
-        drawMouse(ctx, bm.pos.x, bm.pos.y, bm.facing, now, "boss", "#f59e0b");
-        // countdown ring + star above
-        ctx.save();
-        ctx.translate(bm.pos.x, bm.pos.y - MOUSE_RADIUS - 16);
-        const r = 9;
-        ctx.strokeStyle = timeRatio > 0.35 ? "#fbbf24" : "#ef4444";
-        ctx.lineWidth = 2.5;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.arc(0, 0, r, -Math.PI / 2, -Math.PI / 2 + timeRatio * Math.PI * 2);
-        ctx.stroke();
-        ctx.font = "10px sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText("⭐", 0, 0);
-        ctx.restore();
-      }
 
       // cat
       drawCat(ctx, s.cat.x, s.cat.y, s.catFacing, s.catBounce, getSkin(catSkinRef.current));
@@ -862,9 +714,7 @@ export const GameCanvas = ({
           miceLeft: s.mice.length,
           miceTotal: s.miceTotal,
           combo: now - s.lastCatchAt < 2500 ? s.combo : 0,
-          cheeseCooldownUntil: s.cheeseCooldownUntil,
-          freezePowerCooldownUntil: s.freezePowerCooldownUntil,
-          frozenUntil: s.frozenUntil,
+          cheeseAvailable: !s.cheeseUsed,
         });
       }
     };
@@ -914,54 +764,6 @@ const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.lineTo(x, y + rr);
   ctx.quadraticCurveTo(x, y, x + rr, y);
   ctx.closePath();
-};
-
-const drawCheese = (ctx: CanvasRenderingContext2D, x: number, y: number, alpha: number, now: number) => {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.translate(x, y);
-  const pulse = alpha >= 0.99 ? 1 + Math.sin(now / 200) * 0.07 : 1;
-  ctx.scale(pulse, pulse);
-  // shadow
-  ctx.globalAlpha = alpha * 0.3;
-  ctx.fillStyle = "#000";
-  ctx.beginPath();
-  ctx.ellipse(0, 16, 16, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalAlpha = alpha;
-  // wedge body
-  ctx.beginPath();
-  ctx.moveTo(-20, 12);
-  ctx.lineTo(20, 12);
-  ctx.lineTo(0, -16);
-  ctx.closePath();
-  ctx.fillStyle = "#fbbf24";
-  ctx.fill();
-  ctx.strokeStyle = "#d97706";
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-  // highlight on top edge
-  ctx.globalAlpha = alpha * 0.4;
-  ctx.strokeStyle = "#fef3c7";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(-18, 11);
-  ctx.lineTo(0, -14);
-  ctx.lineTo(18, 11);
-  ctx.stroke();
-  ctx.globalAlpha = alpha;
-  // holes
-  ctx.fillStyle = "#b45309";
-  ctx.beginPath();
-  ctx.ellipse(-7, 5, 3.5, 2.5, -0.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(8, 2, 2.8, 2.2, 0.3, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(0, 9, 2.2, 1.6, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
 };
 
 const drawCat = (ctx: CanvasRenderingContext2D, x: number, y: number, facing: number, bounce: number, skin: CatSkin) => {

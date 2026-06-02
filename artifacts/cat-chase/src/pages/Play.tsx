@@ -4,17 +4,18 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Play as PlayIcon, RotateCcw, ChevronRight, Home, Settings as SettingsIcon, Trophy } from "lucide-react";
 import { GameCanvas } from "@/components/GameCanvas";
 import { HUD } from "@/components/HUD";
-import { AbilityBar } from "@/components/AbilityBar";
 import { VirtualJoystick } from "@/components/VirtualJoystick";
 import { Modal } from "@/components/Modal";
 import { StarRating } from "@/components/StarRating";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { ShareButton } from "@/components/ShareButton";
 import { CountdownOverlay } from "@/components/CountdownOverlay";
+import { AchievementToast } from "@/components/AchievementToast";
 import { Button } from "@/components/ui/button";
 import { LEVELS } from "@/game/levels";
 import { sfx, setAudioMuted } from "@/game/audio";
 import { recordLevelComplete, updateSettings } from "@/game/storage";
+import { checkAchievements } from "@/game/achievements";
 import type { PowerUpKind, SaveData } from "@/game/types";
 
 type Props = {
@@ -49,10 +50,19 @@ export const Play = ({ levelId, save, onSave }: Props) => {
   const [isCountingDown, setIsCountingDown] = useState(true);
   const [countdownKey, setCountdownKey] = useState(0);
   const [showMilestone, setShowMilestone] = useState(false);
-  const catchFlashTimer = useRef<ReturnType<typeof setTimeout>>();
-  const milestoneTimer = useRef<ReturnType<typeof setTimeout>>();
+  const [newAchievements, setNewAchievements] = useState<string[]>([]);
+  const [sessionWins, setSessionWins] = useState(0);
+  const catchFlashTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const milestoneTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const abilityRef = useRef({ cheese: () => {}, freeze: () => {} });
+  // tap-to-move target ref (shared with GameCanvas)
+  const tapTargetRef = useRef<{ x: number; y: number } | null>(null);
+  // cheese bait placement ref (shared with GameCanvas)
+  const cheesePlaceRef = useRef<{ x: number; y: number } | null>(null);
+  // placing mode: next tap on game canvas places cheese
+  const [placingBait, setPlacingBait] = useState(false);
+
+  const controlMode = save.settings.controlMode ?? "tap";
 
   const [hud, setHud] = useState<{
     score: number;
@@ -62,9 +72,7 @@ export const Play = ({ levelId, save, onSave }: Props) => {
     miceLeft: number;
     miceTotal: number;
     combo: number;
-    cheeseCooldownUntil: number;
-    freezePowerCooldownUntil: number;
-    frozenUntil: number;
+    cheeseAvailable: boolean;
   }>({
     score: 0,
     timeLeft: level.time,
@@ -73,9 +81,7 @@ export const Play = ({ levelId, save, onSave }: Props) => {
     miceLeft: level.mouseCount ?? 1,
     miceTotal: level.mouseCount ?? 1,
     combo: 0,
-    cheeseCooldownUntil: 0,
-    freezePowerCooldownUntil: 0,
-    frozenUntil: 0,
+    cheeseAvailable: true,
   });
 
   useEffect(() => {
@@ -93,8 +99,24 @@ export const Play = ({ levelId, save, onSave }: Props) => {
       setCatchFlash(true);
       catchFlashTimer.current = setTimeout(() => setCatchFlash(false), 350);
 
-      const updated = recordLevelComplete(save, level.id, stars, timeRemaining, score);
-      onSave(updated);
+      const updated = recordLevelComplete(save, level.id, stars, timeRemaining, score, level.mouseCount ?? 1);
+      const nextSessionWins = sessionWins + 1;
+      setSessionWins(nextSessionWins);
+      const newAch = checkAchievements(save, updated, {
+        timeRemaining,
+        totalTime: level.time,
+        sessionWins: nextSessionWins,
+        usedPowerUp: false,
+      });
+      if (newAch.length > 0) {
+        const merged = [...(updated.earnedAchievements ?? []), ...newAch];
+        const deduped = [...new Set(merged)];
+        const withAch = { ...updated, earnedAchievements: deduped };
+        onSave(withAch);
+        setNewAchievements(newAch);
+      } else {
+        onSave(updated);
+      }
 
       if (isMilestone) {
         setShowMilestone(true);
@@ -120,6 +142,9 @@ export const Play = ({ levelId, save, onSave }: Props) => {
   const restart = () => {
     sfx.click();
     clearTimeout(milestoneTimer.current);
+    tapTargetRef.current = null;
+    cheesePlaceRef.current = null;
+    setPlacingBait(false);
     setOutcome(null);
     setShowMilestone(false);
     setPaused(false);
@@ -135,6 +160,7 @@ export const Play = ({ levelId, save, onSave }: Props) => {
   const next = () => {
     sfx.click();
     clearTimeout(milestoneTimer.current);
+    tapTargetRef.current = null;
     if (nextLevel) {
       setOutcome(null);
       setShowMilestone(false);
@@ -157,13 +183,75 @@ export const Play = ({ levelId, save, onSave }: Props) => {
 
   const effectivelyPaused = isCountingDown || paused || outcome !== null || showMilestone;
 
+  // Hold-and-drag touch handlers — cover the entire screen in tap mode
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (controlMode !== "tap") return;
+    
+    if (effectivelyPaused) return;
+    e.preventDefault();
+    const t = e.changedTouches[0];
+    if (t) tapTargetRef.current = { x: t.clientX, y: t.clientY };
+  };
+
+ const handleTouchStart = (e: React.TouchEvent) => {
+  if (effectivelyPaused) return;
+
+  if (outcome !== null) return;
+
+  e.preventDefault();
+
+  const t = e.changedTouches[0];
+
+  if (!t) return;
+
+  // Cheese placement mode
+  if (placingBait) {
+    cheesePlaceRef.current = {
+      x: t.clientX,
+      y: t.clientY,
+    };
+    setPlacingBait(false);
+
+    return;
+  }
+
+  // Tap movement mode
+  if (controlMode !== "tap") return;
+
+  tapTargetRef.current = {
+    x: t.clientX,
+    y: t.clientY,
+  };
+};
+
+  const handleGameClick = (e: React.MouseEvent) => {
+    if (!placingBait || effectivelyPaused) return;
+    cheesePlaceRef.current = { x: e.clientX, y: e.clientY };
+    setPlacingBait(false);
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (controlMode !== "tap") return;
+      if (outcome !== null) return; // ← ADD THIS
+    e.preventDefault();
+    // All fingers lifted — stop the cat
+    if (e.touches.length === 0) tapTargetRef.current = null;
+  };
+
   return (
     <div
-      className="flex flex-col w-full overflow-hidden"
+      className={`flex flex-col w-full overflow-hidden${placingBait ? " cursor-crosshair" : ""}`}
       style={{ height: "100dvh", background: level.theme.bgGradient[1] }}
+      onClick={handleGameClick}
+      onTouchStartCapture={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
     >
       {/* Game area */}
-      <div className="relative flex-1 min-h-0 overflow-hidden">
+      <div
+        className="relative flex-1 min-h-0 overflow-hidden"
+      >
         {/* Canvas */}
         <div className="absolute inset-0">
           <GameCanvas
@@ -173,7 +261,9 @@ export const Play = ({ levelId, save, onSave }: Props) => {
             paused={effectivelyPaused}
             joystick={joy}
             catSkin={catSkin}
-            abilityRef={abilityRef}
+            controlMode={controlMode}
+            tapTargetRef={tapTargetRef}
+            cheesePlaceRef={cheesePlaceRef}
             onCatch={handleCatch}
             onTimeUp={handleTimeUp}
             onTrap={handleTrap}
@@ -181,7 +271,7 @@ export const Play = ({ levelId, save, onSave }: Props) => {
           />
         </div>
 
-        {/* Countdown overlay — remounts on countdownKey change */}
+        {/* Countdown overlay */}
         <AnimatePresence>
           {isCountingDown && (
             <CountdownOverlay key={countdownKey} onDone={() => setIsCountingDown(false)} />
@@ -199,17 +289,11 @@ export const Play = ({ levelId, save, onSave }: Props) => {
               className="absolute inset-0 z-50 flex flex-col items-center justify-center pointer-events-none"
               style={{ background: "radial-gradient(ellipse at center, rgba(250,204,21,0.25) 0%, rgba(0,0,0,0.6) 100%)" }}
             >
-              {/* Confetti burst */}
               <div className="absolute inset-0 overflow-hidden">
                 {Array.from({ length: 48 }).map((_, i) => (
                   <motion.div
                     key={i}
-                    initial={{
-                      x: "50vw",
-                      y: "45vh",
-                      scale: 0,
-                      opacity: 1,
-                    }}
+                    initial={{ x: "50vw", y: "45vh", scale: 0, opacity: 1 }}
                     animate={{
                       x: `${Math.random() * 100}vw`,
                       y: `${Math.random() * 100}vh`,
@@ -225,8 +309,6 @@ export const Play = ({ levelId, save, onSave }: Props) => {
                   />
                 ))}
               </div>
-
-              {/* Stars burst */}
               <motion.div
                 initial={{ scale: 0, rotate: -20 }}
                 animate={{ scale: [0, 1.4, 1], rotate: 0 }}
@@ -235,7 +317,6 @@ export const Play = ({ levelId, save, onSave }: Props) => {
               >
                 ⭐⭐⭐
               </motion.div>
-
               <motion.div
                 initial={{ scale: 0, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
@@ -266,34 +347,46 @@ export const Play = ({ levelId, save, onSave }: Props) => {
           )}
         </AnimatePresence>
 
-        <HUD
-          level={level.id}
-          levelName={level.name}
-          score={hud.score}
-          timeLeft={hud.timeLeft}
-          totalTime={level.time}
-          activePower={hud.activePower}
-          now={hud.now}
-          miceLeft={hud.miceLeft}
-          miceTotal={hud.miceTotal}
-          combo={hud.combo}
-          sound={save.settings.sound}
-          onPause={() => {
-            sfx.click();
-            setPaused(true);
-          }}
-          onToggleSound={toggleSound}
-        />
+      {/* HUD Layer - Mobile Touch Safe */}
+<div
+  className="absolute inset-0 z-40 pointer-events-none"
+>
+  <div
+    className="pointer-events-auto"
+    onTouchStart={(e) => e.stopPropagation()}
+    onTouchMove={(e) => e.stopPropagation()}
+    onTouchEnd={(e) => e.stopPropagation()}
+  >
+    <HUD
+      level={level.id}
+      levelName={level.name}
+      score={hud.score}
+      timeLeft={hud.timeLeft}
+      totalTime={level.time}
+      activePower={hud.activePower}
+      now={hud.now}
+      miceLeft={hud.miceLeft}
+      miceTotal={hud.miceTotal}
+      combo={hud.combo}
+      sound={save.settings.sound}
+      cheeseAvailable={hud.cheeseAvailable}
+      placingBait={placingBait}
+      onPause={() => {
+        sfx.click();
+        setPaused(true);
+      }}
+      onToggleSound={toggleSound}
+      onDropBait={() => {
+        if (hud.cheeseAvailable && !effectivelyPaused) {
+          sfx.click();
 
-        <AbilityBar
-          cheeseCooldownUntil={hud.cheeseCooldownUntil}
-          freezeCooldownUntil={hud.freezePowerCooldownUntil}
-          frozenUntil={hud.frozenUntil}
-          onCheese={() => abilityRef.current.cheese()}
-          onFreeze={() => abilityRef.current.freeze()}
-          disabled={effectivelyPaused || outcome !== null}
-        />
-
+          setPlacingBait((p) => !p);
+        }
+      }}
+    />
+  </div>
+</div>
+        
         {/* Catch flash overlay */}
         <AnimatePresence>
           {catchFlash && (
@@ -313,79 +406,113 @@ export const Play = ({ levelId, save, onSave }: Props) => {
         <HintBanner hint={level.hint} levelId={level.id} />
       </div>
 
-      {/* Mobile controls bar */}
-      <div
-        className="md:hidden flex-none flex items-center px-5 bg-black/25 backdrop-blur-sm"
-        style={{
-          height: 140,
-          paddingBottom: "max(8px, env(safe-area-inset-bottom))",
-        }}
-      >
-        <VirtualJoystick onChange={(x, y) => setJoy({ x, y })} />
-        <div className="ml-auto flex flex-col gap-3 text-white/60 text-xs font-bold text-center select-none pointer-events-none">
-          <div className="flex flex-col items-center gap-0.5">
-            <span className="text-lg leading-none">🎮</span>
-            <span>Drag to move</span>
-          </div>
+      {/* Mobile controls bar — only shown for joystick mode */}
+      {controlMode !== "tap" && (
+        <div
+          className="md:hidden flex-none relative bg-black/25 backdrop-blur-sm"
+          style={{
+            height: 148,
+            paddingBottom: "max(10px, env(safe-area-inset-bottom))",
+          }}
+        >
+          <VirtualJoystick floating onChange={(x, y) => setJoy({ x, y })} />
         </div>
-      </div>
+      )}
+      {/* Safe-area spacer for hold-and-drag mode so content doesn't hide behind home bar */}
+      {controlMode === "tap" && (
+        <div
+          className="md:hidden flex-none"
+          style={{ height: "max(0px, env(safe-area-inset-bottom))" }}
+        />
+      )}
 
-      {/* Pause modal */}
-      <Modal open={paused && !outcome && !settingsOpen && !isCountingDown}>
-        <div className="p-6 text-center">
-          <h2 className="font-display text-3xl font-bold mb-1">Paused</h2>
-          <p className="text-muted-foreground mb-5">Take a breath, then go catch that mouse.</p>
-          <div className="grid gap-2">
-            <Button
-              size="lg"
-              className="font-display font-bold"
-              onClick={() => {
-                sfx.click();
-                setPaused(false);
-              }}
-              data-testid="button-resume"
-            >
-              <PlayIcon className="mr-2 h-5 w-5 fill-current" /> Resume
-            </Button>
-            {nextLevel && (
-              <Button
-                variant="secondary"
-                className="font-display font-bold"
-                onClick={next}
-                disabled={!canPlayNext}
-                data-testid="button-next-level"
-                title={canPlayNext ? undefined : "Complete this level to unlock"}
-              >
-                <ChevronRight className="mr-2 h-4 w-4" /> Next Level
-              </Button>
-            )}
-            <Button
-              variant="secondary"
-              className="font-display font-bold"
-              onClick={restart}
-              data-testid="button-restart"
-            >
-              <RotateCcw className="mr-2 h-4 w-4" /> Restart Level
-            </Button>
-            <Button
-              variant="secondary"
-              className="font-display font-bold"
-              onClick={() => {
-                sfx.click();
-                setSettingsOpen(true);
-              }}
-              data-testid="button-settings"
-            >
-              <SettingsIcon className="mr-2 h-4 w-4" /> Settings
-            </Button>
-            <Link href="/">
-              <Button variant="ghost" className="w-full font-display font-bold" data-testid="button-quit">
-                <Home className="mr-2 h-4 w-4" /> Quit to Menu
-              </Button>
-            </Link>
-          </div>
-        </div>
-      </Modal>
+      {/* Achievement toast */}
+      {newAchievements.length > 0 && (
+        <AchievementToast
+          newIds={newAchievements}
+          onDone={() => setNewAchievements([])}
+        />
+      )}
+
+     {/* Pause modal */}
+<Modal open={paused && !outcome && !settingsOpen && !isCountingDown}>
+  <div
+    onTouchStart={(e) => e.stopPropagation()}
+    onTouchMove={(e) => e.stopPropagation()}
+    onTouchEnd={(e) => e.stopPropagation()}
+  >
+    <div className="p-6 text-center">
+      <h2 className="font-display text-3xl font-bold mb-1">Paused</h2>
+
+      <p className="text-muted-foreground mb-5">
+        Take a breath, then go catch that mouse.
+      </p>
+
+      <div className="grid gap-2">
+        <Button
+          size="lg"
+          className="font-display font-bold"
+          onClick={() => {
+            sfx.click();
+            setPaused(false);
+          }}
+          data-testid="button-resume"
+        >
+          <PlayIcon className="mr-2 h-5 w-5 fill-current" />
+          Resume
+        </Button>
+
+        {nextLevel && (
+          <Button
+            variant="secondary"
+            className="font-display font-bold"
+            onClick={next}
+            disabled={!canPlayNext}
+            data-testid="button-next-level"
+            title={canPlayNext ? undefined : "Complete this level to unlock"}
+          >
+            <ChevronRight className="mr-2 h-4 w-4" />
+            Next Level
+          </Button>
+        )}
+
+        <Button
+          variant="secondary"
+          className="font-display font-bold"
+          onClick={restart}
+          data-testid="button-restart"
+        >
+          <RotateCcw className="mr-2 h-4 w-4" />
+          Restart Level
+        </Button>
+
+        <Button
+          variant="secondary"
+          className="font-display font-bold"
+          onClick={() => {
+            sfx.click();
+            setSettingsOpen(true);
+          }}
+          data-testid="button-settings"
+        >
+          <SettingsIcon className="mr-2 h-4 w-4" />
+          Settings
+        </Button>
+
+        <Link href="/">
+          <Button
+            variant="ghost"
+            className="w-full font-display font-bold"
+            data-testid="button-quit"
+          >
+            <Home className="mr-2 h-4 w-4" />
+            Quit to Menu
+          </Button>
+        </Link>
+      </div>
+    </div>
+  </div>
+</Modal>
 
       {/* Settings panel */}
       <SettingsPanel
@@ -436,7 +563,6 @@ const WinPanel = ({
 
   return (
     <div className="relative overflow-hidden">
-      {/* Confetti */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         {Array.from({ length: confettiCount }).map((_, i) => (
           <motion.div
@@ -454,7 +580,6 @@ const WinPanel = ({
         ))}
       </div>
 
-      {/* Header */}
       <div
         className="px-6 pt-6 pb-5 text-center text-primary-foreground"
         style={{
@@ -488,7 +613,6 @@ const WinPanel = ({
         </p>
       </div>
 
-      {/* Stats */}
       <div className="p-5 text-center space-y-4">
         <div className="flex justify-center">
           <StarRating stars={outcome.stars} size={44} animate />

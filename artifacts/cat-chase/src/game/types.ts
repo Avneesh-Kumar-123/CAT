@@ -15,6 +15,13 @@ export type Obstacle = {
 
 export type PowerUpKind = "speed" | "freeze" | "magnet" | "extra";
 
+export type CheeseBait = {
+  x: number;
+  y: number;
+  placedAt: number;
+  duration: number;
+};
+
 export type PowerUp = {
   id: number;
   x: number;
@@ -43,16 +50,21 @@ export type LevelDef = {
   obstacles: Obstacle[];
   /** uncatchable distractors (boss levels only) */
   decoyMice?: number;
+  /** override cat spawn position (needed when border walls fully enclose the arena) */
+  catSpawn?: Vec2;
   theme: LevelTheme;
   hint: string;
 };
 
 export type Difficulty = "easy" | "normal" | "hard";
 
+export type ControlMode = "tap" | "joystick";
+
 export type GameSettings = {
   sound: boolean;
   difficulty: Difficulty;
   catSkin: string;
+  controlMode: ControlMode;
 };
 
 export type LevelProgress = {
@@ -67,4 +79,6 @@ export type SaveData = {
   totalCaught: number;
   levels: Record<number, LevelProgress>;
   settings: GameSettings;
+  earnedAchievements: string[];
+  timeAttackBest: number;
 };

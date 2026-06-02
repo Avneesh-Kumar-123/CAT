@@ -3,7 +3,7 @@ import { Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { sfx } from "@/game/audio";
 
-const SHARE_URL = "https://cat-chase-ueco.onrender.com";
+const SHARE_URL = "https://www.catchasegame.com";
 
 const buildMessage = (score: number) =>
   `I scored ${score.toLocaleString()} in Cat Chase 🐱🔥 Can you beat me? 👉 ${SHARE_URL}`;

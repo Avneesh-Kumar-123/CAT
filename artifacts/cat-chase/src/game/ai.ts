@@ -1,4 +1,4 @@
-import type { LevelDef, Obstacle, Vec2 } from "./types";
+import type { CheeseBait, LevelDef, Obstacle, Vec2 } from "./types";
 import { rectsOverlap } from "./engine";
 
 export type MouseState = {
@@ -111,28 +111,12 @@ export const updateMouseAI = (
   now: number,
   speedMul: number,
   frozenUntil: number,
-  cheeseTarget?: Vec2 | null,
+  cheeseBait?: CheeseBait | null,
 ): Vec2 => {
   if (now < frozenUntil) {
     m.vel.x *= 0.6;
     m.vel.y *= 0.6;
     return { x: 0, y: 0 };
-  }
-
-  // Cheese attraction: overrides normal flee behaviour
-  if (cheeseTarget && now > m.pauseUntil) {
-    const dx = cheeseTarget.x - m.pos.x;
-    const dy = cheeseTarget.y - m.pos.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist > 1) {
-      const speed = level.mouseSpeed * speedMul * 0.72; // slower — distracted by food
-      m.vel.x += ((dx / dist) * speed - m.vel.x) * 0.16;
-      m.vel.y += ((dy / dist) * speed - m.vel.y) * 0.16;
-      if (Math.abs(m.vel.x) > 5 || Math.abs(m.vel.y) > 5) {
-        m.facing = Math.atan2(m.vel.y, m.vel.x);
-      }
-      return { x: m.vel.x * dt, y: m.vel.y * dt };
-    }
   }
 
   const ai = m.isDecoy ? "darty" : level.mouseAI;
@@ -183,6 +167,27 @@ export const updateMouseAI = (
       const a = pickFleeAngle(m, cat, obstacles, arenaW, arenaH, now, 0.8);
       targetDx = Math.cos(a);
       targetDy = Math.sin(a);
+    }
+  }
+
+  // ── Cheese bait attraction ────────────────────────────────────────────────
+  // After 300ms sniff delay, non-decoy mice are strongly attracted to cheese.
+  // Boss mice are partially resistant (60% attract vs 88% for others).
+  if (cheeseBait && !m.isDecoy) {
+    const cheeseAge = now - cheeseBait.placedAt;
+    if (cheeseAge > 300 && cheeseAge < cheeseBait.duration) {
+      const cdx = cheeseBait.x - m.pos.x;
+      const cdy = cheeseBait.y - m.pos.y;
+      const cdist = Math.hypot(cdx, cdy);
+      if (cdist > 1) {
+        const attractNx = cdx / cdist;
+        const attractNy = cdy / cdist;
+        const strength = ai === "boss" ? 0.60 : 0.88;
+        targetDx = attractNx * strength + targetDx * (1 - strength);
+        targetDy = attractNy * strength + targetDy * (1 - strength);
+        // Force a steering re-evaluation so cheese attraction isn't masked
+        m.steerUntil = 0;
+      }
     }
   }
 
