@@ -81,4 +81,5 @@ export type SaveData = {
   settings: GameSettings;
   earnedAchievements: string[];
   timeAttackBest: number;
+  survivalBest: number;
 };

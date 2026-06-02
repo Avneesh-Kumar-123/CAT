@@ -20,6 +20,7 @@ const defaultSave = (): SaveData => {
     settings: { sound: true, difficulty: "normal", catSkin: "orange", controlMode: "tap" },
     earnedAchievements: [],
     timeAttackBest: 0,
+    survivalBest: 0,
   };
 };
 
@@ -36,6 +37,7 @@ export const loadSave = (): SaveData => {
       settings: { catSkin: "orange", ...base.settings, ...(parsed.settings ?? {}) },
       earnedAchievements: parsed.earnedAchievements ?? [],
       timeAttackBest: parsed.timeAttackBest ?? 0,
+      survivalBest: parsed.survivalBest ?? 0,
     };
   } catch {
     return defaultSave();

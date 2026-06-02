@@ -1,7 +1,7 @@
         import { motion } from "framer-motion";
         import { useState } from "react";
         import { Link } from "wouter";
-        import { Play, Map, BookOpen, Heart, Trophy, Medal, Timer } from "lucide-react";
+        import { Play, Map, BookOpen, Heart, Trophy, Medal, Timer, Waves } from "lucide-react";
         import { Button } from "@/components/ui/button";
         import { MenuShell } from "@/components/MenuShell";
         import { SettingsPanel } from "@/components/SettingsPanel";
@@ -179,6 +179,25 @@
                           {(save.earnedAchievements ?? []).length > 0 && (
                             <span className="bg-primary text-primary-foreground text-[10px] font-bold px-1 py-0.5 rounded-full leading-none">
                               {save.earnedAchievements.length}
+                            </span>
+                          )}
+                        </span>
+                      </Button>
+                    </Link>
+
+                    <Link href="/survival" className="col-span-2">
+                      <Button
+                        variant="secondary"
+                        className="w-full h-14 flex-row gap-2 font-display font-bold shadow-sm game-button text-sm"
+                        onClick={() => sfx.click()}
+                        data-testid="button-survival"
+                      >
+                        <Waves className="h-5 w-5" />
+                        <span className="flex items-center gap-1.5">
+                          Survival
+                          {(save.survivalBest ?? 0) > 0 && (
+                            <span className="bg-primary text-primary-foreground text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
+                              W{save.survivalBest}
                             </span>
                           )}
                         </span>
