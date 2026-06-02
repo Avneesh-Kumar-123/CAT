@@ -128,6 +128,11 @@ export const GameCanvas = ({
     cheeses: [] as CheeseBait[],
     cheeseCooldownUntil: 0,
     freezePowerCooldownUntil: 0,
+    bonusMouse: null as MouseState | null,
+    bonusMouseDeadline: 0,
+    bonusMouseSpawnAt: 0,
+    bonusMouseCaught: false,
+    speedEscalation: 1,
   });
 
   // initialize level
@@ -194,6 +199,11 @@ export const GameCanvas = ({
     s.cheeses = [];
     s.cheeseCooldownUntil = 0;
     s.freezePowerCooldownUntil = 0;
+    s.bonusMouse = null;
+    s.bonusMouseDeadline = 0;
+    s.bonusMouseSpawnAt = performance.now() + 15000 + Math.random() * 15000;
+    s.bonusMouseCaught = false;
+    s.speedEscalation = 1;
   }, [level]);
 
   // keyboard
@@ -396,6 +406,9 @@ export const GameCanvas = ({
 
       // mice update + catch check
       if (!isPaused && !s.catCaught) {
+        // escalate mouse speed as time runs out — 1.0x at start → 1.45x at end
+        s.speedEscalation = 1 + Math.min(0.45, (1 - s.timeLeft / level.time) * 0.55);
+        const effectiveSpeedMul = difficultyMulRef.current * s.speedEscalation;
         const survivors: MouseState[] = [];
         for (const m of s.mice) {
           // Find nearest uneaten cheese within attraction range
@@ -424,13 +437,27 @@ export const GameCanvas = ({
           }
           const d = updateMouseAI(
             m, s.cat, level, s.obstacles, W, H, dt, now,
-            difficultyMulRef.current, s.frozenUntil, cheeseTarget,
+            effectiveSpeedMul, s.frozenUntil, cheeseTarget,
           );
           const moved = moveWithCollision(
             m.pos, MOUSE_RADIUS, d.x, d.y, s.obstacles, W, H,
             ["wall", "soft", "moving"],
           );
           m.pos = moved.pos;
+          // faint speed trail when mouse is running fast
+          const mspd = Math.hypot(m.vel.x, m.vel.y);
+          if (mspd > 90 && Math.random() < 0.3) {
+            s.particles.push({
+              x: m.pos.x + (Math.random() - 0.5) * 8,
+              y: m.pos.y + (Math.random() - 0.5) * 8,
+              vx: (Math.random() - 0.5) * 18,
+              vy: (Math.random() - 0.5) * 18,
+              life: 0.2,
+              maxLife: 0.2,
+              color: level.theme.accent,
+              size: 2 + Math.random() * 1.5,
+            });
+          }
           if (circleHits(s.cat, CAT_RADIUS, m.pos, MOUSE_RADIUS)) {
             // caught one!
             sfx.catch();
@@ -478,13 +505,87 @@ export const GameCanvas = ({
         for (const d of s.decoys) {
           const dd = updateMouseAI(
             d, s.cat, level, s.obstacles, W, H, dt, now,
-            difficultyMulRef.current, s.frozenUntil,
+            difficultyMulRef.current * s.speedEscalation, s.frozenUntil,
           );
           const moved = moveWithCollision(
             d.pos, MOUSE_RADIUS, dd.x, dd.y, s.obstacles, W, H,
             ["wall", "soft", "moving"],
           );
           d.pos = moved.pos;
+        }
+      }
+
+      // bonus golden mouse
+      if (!isPaused && !s.catCaught) {
+        // spawn once per level, after delay, only while mice remain
+        if (!s.bonusMouse && !s.bonusMouseCaught && s.mice.length > 0 && now > s.bonusMouseSpawnAt) {
+          const pos = findOpenPosition(W, H, s.obstacles, MOUSE_RADIUS);
+          s.bonusMouse = {
+            pos,
+            vel: { x: 0, y: 0 },
+            facing: Math.random() * Math.PI * 2,
+            pauseUntil: 0,
+            dartUntil: 0,
+            dartDir: { x: 1, y: 0 },
+          };
+          s.bonusMouseDeadline = now + 8000;
+          s.floatTexts.push({ x: pos.x, y: pos.y - 44, text: "⭐ BONUS MOUSE!", life: 1.8, color: "#fbbf24" });
+        }
+
+        if (s.bonusMouse) {
+          if (now > s.bonusMouseDeadline) {
+            s.floatTexts.push({ x: s.bonusMouse.pos.x, y: s.bonusMouse.pos.y - 20, text: "💨 Escaped!", life: 1.0, color: "#9ca3af" });
+            s.bonusMouse = null;
+          } else {
+            // boss AI + 1.6× speed, ignores cheese
+            const fastLevel = { ...level, mouseSpeed: level.mouseSpeed * 1.6, mouseAI: "boss" as const };
+            const bd = updateMouseAI(
+              s.bonusMouse, s.cat, fastLevel, s.obstacles, W, H, dt, now,
+              difficultyMulRef.current * s.speedEscalation, s.frozenUntil,
+            );
+            const bMoved = moveWithCollision(
+              s.bonusMouse.pos, MOUSE_RADIUS, bd.x, bd.y, s.obstacles, W, H,
+              ["wall", "soft", "moving"],
+            );
+            s.bonusMouse.pos = bMoved.pos;
+            // golden sparkle trail
+            if (Math.random() < 0.35) {
+              s.particles.push({
+                x: s.bonusMouse.pos.x + (Math.random() - 0.5) * 14,
+                y: s.bonusMouse.pos.y + (Math.random() - 0.5) * 14,
+                vx: (Math.random() - 0.5) * 30,
+                vy: -25 - Math.random() * 35,
+                life: 0.5,
+                maxLife: 0.5,
+                color: ["#fbbf24", "#fde047", "#f59e0b"][Math.floor(Math.random() * 3)]!,
+                size: 3 + Math.random() * 2.5,
+              });
+            }
+            // catch check
+            if (circleHits(s.cat, CAT_RADIUS, s.bonusMouse.pos, MOUSE_RADIUS)) {
+              sfx.catch();
+              sfx.squeak();
+              s.score += 500;
+              s.bonusMouseCaught = true;
+              // star burst
+              for (let i = 0; i < 24; i++) {
+                const a = (i / 24) * Math.PI * 2;
+                s.particles.push({
+                  x: s.bonusMouse.pos.x,
+                  y: s.bonusMouse.pos.y,
+                  vx: Math.cos(a) * (70 + Math.random() * 90),
+                  vy: Math.sin(a) * (70 + Math.random() * 90),
+                  life: 0.9,
+                  maxLife: 0.9,
+                  color: ["#fbbf24", "#f59e0b", "#fde047", "#fff7"][i % 4]!,
+                  size: 4 + Math.random() * 3,
+                });
+              }
+              s.floatTexts.push({ x: s.bonusMouse.pos.x, y: s.bonusMouse.pos.y - 36, text: "⭐ BONUS! +500", life: 2.0, color: "#fbbf24" });
+              setShake(0.5);
+              s.bonusMouse = null;
+            }
+          }
         }
       }
 
@@ -675,6 +776,40 @@ export const GameCanvas = ({
         drawMouse(ctx, m.pos.x, m.pos.y, m.facing, now, variant, level.theme.accent);
       }
       for (const d of s.decoys) drawMouse(ctx, d.pos.x, d.pos.y, d.facing, now, "decoy", level.theme.accent);
+
+      // bonus golden mouse
+      if (s.bonusMouse) {
+        const bm = s.bonusMouse;
+        const timeRatio = Math.max(0, (s.bonusMouseDeadline - now) / 8000);
+        const pulse = 1 + Math.sin(now / 110) * 0.13;
+        // golden radial glow aura
+        ctx.save();
+        const grad = ctx.createRadialGradient(bm.pos.x, bm.pos.y, 0, bm.pos.x, bm.pos.y, MOUSE_RADIUS * 2.4 * pulse);
+        grad.addColorStop(0, "rgba(251,191,36,0.55)");
+        grad.addColorStop(1, "rgba(251,191,36,0)");
+        ctx.beginPath();
+        ctx.arc(bm.pos.x, bm.pos.y, MOUSE_RADIUS * 2.4 * pulse, 0, Math.PI * 2);
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.restore();
+        // draw the mouse itself in gold
+        drawMouse(ctx, bm.pos.x, bm.pos.y, bm.facing, now, "boss", "#f59e0b");
+        // countdown ring + star above
+        ctx.save();
+        ctx.translate(bm.pos.x, bm.pos.y - MOUSE_RADIUS - 16);
+        const r = 9;
+        ctx.strokeStyle = timeRatio > 0.35 ? "#fbbf24" : "#ef4444";
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.arc(0, 0, r, -Math.PI / 2, -Math.PI / 2 + timeRatio * Math.PI * 2);
+        ctx.stroke();
+        ctx.font = "10px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("⭐", 0, 0);
+        ctx.restore();
+      }
 
       // cat
       drawCat(ctx, s.cat.x, s.cat.y, s.catFacing, s.catBounce, getSkin(catSkinRef.current));
